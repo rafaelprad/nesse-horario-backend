@@ -1,0 +1,77 @@
+service: nesse-horario
+
+provider:
+  name: aws
+  runtime: nodejs20.x
+  region: ${opt:region, 'us-east-2'}
+  stage: ${opt:stage, 'local'}
+  memorySize: 512
+  timeout: 25
+  versionFunctions: false
+  environment:
+    JWT_SECRET: ${env:JWT_SECRET, 'NesseHor@rio#JWT2026*'}
+    JWT_RECUPERACAO_SECRET: ${env:JWT_RECUPERACAO_SECRET, 'NesseHor@rio#Recup2026*'}
+    NODE_ENV: ${opt:stage, 'local'}
+    DATABASE_URL: ${env:DATABASE_URL, ''}
+    DB_HOST: ${env:DB_HOST, '127.0.0.1'}
+    DB_PORT: ${env:DB_PORT, '5434'}
+    DB_NAME: ${env:DB_NAME, 'nessehorario'}
+    DB_USERNAME: ${env:DB_USERNAME, 'nessehorario_user'}
+    DB_PASSWORD: ${env:DB_PASSWORD, 'nessehorario_password'}
+    DB_SSL: ${env:DB_SSL, 'false'}
+    DB_POOL_MAX: ${env:DB_POOL_MAX, '10'}
+    CORS_ORIGIN: ${env:CORS_ORIGIN, '*'}
+    STRIPE_SECRET_KEY: ${env:STRIPE_SECRET_KEY, ''}
+    STRIPE_WEBHOOK_SECRET: ${env:STRIPE_WEBHOOK_SECRET, ''}
+    APP_URL: ${env:APP_URL, 'http://localhost:3400'}
+    PUBLIC_DOMAIN: ${env:PUBLIC_DOMAIN, 'nessehorario.com.br'}
+    RESEND_API_KEY: ${env:RESEND_API_KEY, ''}
+    EMAIL_FROM: ${env:EMAIL_FROM, 'nao-responda@nessehorario.com.br'}
+    SMTP_HOST: ${env:SMTP_HOST, ''}
+    SMTP_PORT: ${env:SMTP_PORT, ''}
+    SMTP_SECURE: ${env:SMTP_SECURE, ''}
+    SMTP_USER: ${env:SMTP_USER, ''}
+    SMTP_PASS: ${env:SMTP_PASS, ''}
+    TURNSTILE_SECRET_KEY: ${env:TURNSTILE_SECRET_KEY, ''}
+    ENABLE_CAPTCHA: ${env:ENABLE_CAPTCHA, 'true'}
+    VIP_EXEMPT_EMAILS: ${env:VIP_EXEMPT_EMAILS, ''}
+
+plugins:
+  - serverless-localstack
+  - serverless-offline
+
+custom:
+  localstack:
+    stages:
+      - local
+    host: http://localhost
+    edgePort: 4568
+  dotenv:
+    path: .env.${opt:stage, 'local'}
+  serverless-offline:
+    httpPort: 4100
+    lambdaPort: 4102
+    noPrependStageInUrl: true
+
+package:
+  patterns:
+    - 'dist/**'
+    - 'node_modules/**'
+    - 'package.json'
+    - '!src/**'
+    - '!scripts/**'
+    - '!test/**'
+    - '!tests/**'
+
+functions:
+  api:
+    handler: dist/handler.handler
+    events:
+      - http:
+          path: /
+          method: any
+          cors: true
+      - http:
+          path: /{proxy+}
+          method: any
+          cors: true

@@ -1,0 +1,57 @@
+name: Deploy Backend Serverless - Nesse Horário
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build TypeScript
+        run: npm run build
+
+      - name: Run Database Migrations (Neon PostgreSQL)
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DB_SSL: 'true'
+        run: npm run db:migrate
+
+      - name: Deploy to AWS Lambda (Serverless Framework)
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DB_SSL: 'true'
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
+          JWT_RECUPERACAO_SECRET: ${{ secrets.JWT_RECUPERACAO_SECRET }}
+          CORS_ORIGIN: ${{ secrets.CORS_ORIGIN }}
+          APP_URL: ${{ secrets.APP_URL }}
+          PUBLIC_DOMAIN: ${{ secrets.PUBLIC_DOMAIN }}
+          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
+          STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
+          TURNSTILE_SECRET_KEY: ${{ secrets.TURNSTILE_SECRET_KEY }}
+          ENABLE_CAPTCHA: 'true'
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          EMAIL_FROM: ${{ secrets.EMAIL_FROM }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_SECURE: ${{ secrets.SMTP_SECURE }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          VIP_EXEMPT_EMAILS: ${{ secrets.VIP_EXEMPT_EMAILS }}
+        run: npx serverless deploy --stage prod --region us-east-2

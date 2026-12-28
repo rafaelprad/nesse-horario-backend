@@ -1,0 +1,33 @@
+name: nesse-horario
+
+services:
+  postgres:
+    image: docker.io/library/postgres:16-alpine
+    container_name: nesse-horario-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: nessehorario
+      POSTGRES_USER: nessehorario_user
+      POSTGRES_PASSWORD: nessehorario_password
+    ports:
+      - "5434:5432"
+    volumes:
+      - nesse_horario_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nessehorario_user -d nessehorario"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  localstack:
+    image: docker.io/localstack/localstack:latest
+    container_name: nesse-horario-localstack
+    restart: unless-stopped
+    ports:
+      - "4568:4566"
+    environment:
+      - SERVICES=s3,ses
+      - DEFAULT_REGION=us-east-2
+
+volumes:
+  nesse_horario_pgdata:
