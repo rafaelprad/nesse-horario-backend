@@ -56,7 +56,10 @@ export class ProprietarioController {
         sobreInstagram,
         sobreSite,
         linkReuniaoPadrao,
-        tipoComunicadorPadrao
+        tipoComunicadorPadrao,
+        whatsappModoEnvio,
+        whatsappEnvioAutomaticoLembrete,
+        whatsappAntecedenciaLembreteHoras
       } = req.body || {};
 
       let slugValidado = prop.slugPublico;
@@ -121,7 +124,19 @@ export class ProprietarioController {
             ? tipoComunicadorPadrao
               ? String(tipoComunicadorPadrao).trim()
               : null
-            : prop.tipoComunicadorPadrao
+            : prop.tipoComunicadorPadrao,
+        whatsappModoEnvio:
+          whatsappModoEnvio === 'oficial_meta' || whatsappModoEnvio === 'manual'
+            ? whatsappModoEnvio
+            : prop.whatsappModoEnvio,
+        whatsappEnvioAutomaticoLembrete:
+          whatsappEnvioAutomaticoLembrete !== undefined
+            ? Boolean(whatsappEnvioAutomaticoLembrete)
+            : prop.whatsappEnvioAutomaticoLembrete,
+        whatsappAntecedenciaLembreteHoras:
+          whatsappAntecedenciaLembreteHoras !== undefined
+            ? Math.max(1, Number(whatsappAntecedenciaLembreteHoras) || 24)
+            : prop.whatsappAntecedenciaLembreteHoras
       });
 
       res.json({ sucesso: true, proprietario: atualizado });

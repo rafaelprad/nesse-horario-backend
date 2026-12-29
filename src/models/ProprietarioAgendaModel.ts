@@ -88,6 +88,15 @@ export class ProprietarioAgendaModel {
   @Column({ name: 'tipo_comunicador_padrao', type: 'varchar', length: 40, nullable: true })
   tipoComunicadorPadrao: string | null;
 
+  @Column({ name: 'whatsapp_modo_envio', type: 'varchar', length: 20, default: 'manual' })
+  whatsappModoEnvio: 'manual' | 'oficial_meta';
+
+  @Column({ name: 'whatsapp_envio_automatico_lembrete', type: 'boolean', default: false })
+  whatsappEnvioAutomaticoLembrete: boolean;
+
+  @Column({ name: 'whatsapp_antecedencia_lembrete_horas', type: 'int', default: 24 })
+  whatsappAntecedenciaLembreteHoras: number;
+
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;
 

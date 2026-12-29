@@ -1,9 +1,11 @@
 import crypto from 'crypto';
-import { Response } from 'express';
+import { Request, Response } from 'express';
 import { AuthenticatedRequest } from '../middlewares/AuthMiddleware';
+import { AssinaturaMiddleware } from '../middlewares/AssinaturaMiddleware';
 import { ProprietarioAgendaRepository } from '../repositories/ProprietarioAgendaRepository';
 import { AgendaDominioRepository } from '../repositories/AgendaDominioRepository';
 import { WhatsappTemplateService } from '../services/WhatsappTemplateService';
+import { WhatsappCloudApiService } from '../services/WhatsappCloudApiService';
 
 const proprietarioRepo = new ProprietarioAgendaRepository();
 const dominioRepo = new AgendaDominioRepository();
@@ -452,6 +454,10 @@ export class AgendaController {
         req.query.tipo === 'confirmacao' || req.query.tipo === 'cancelamento'
           ? req.query.tipo
           : 'lembrete';
+      const canalSolicitado =
+        req.query.canal === 'oficial_meta' || req.query.canal === 'manual'
+          ? req.query.canal
+          : prop.whatsappModoEnvio || 'manual';
 
       const agendamento = await dominioRepo.buscarAgendamentoPorId(id, prop.id);
       if (!agendamento) {
@@ -483,11 +489,76 @@ export class AgendaController {
         tipoMensagem
       });
 
+      // Se solicitado envio pela API Oficial Meta, valida configuração + cota mensal; caso contrário cai com segurança para manual (R$ 0)
+      if (canalSolicitado === 'oficial_meta' && WhatsappCloudApiService.isConfigurado()) {
+        const acesso = await AssinaturaMiddleware.verificarAcesso(req.user);
+        const cotaPlano = acesso.isento
+          ? 9999
+          : Number(acesso.assinatura?.tipoAssinatura?.cotaMensalWhatsappOficial || 0);
+        const usadosNoMes = await dominioRepo.contarEnviosWhatsappOficialNoMes(prop.id);
+
+        if (cotaPlano > 0 && usadosNoMes < cotaPlano) {
+          const dataHoraFmt = agendamento.dataHoraInicio.toLocaleString('pt-BR', {
+            day: '2-digit',
+            month: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+            timeZone: 'America/Sao_Paulo'
+          });
+
+          const envioOficial = await WhatsappCloudApiService.enviarTemplateLembrete({
+            telefoneDestino: agendamento.cliente?.whatsapp || '',
+            nomeDestinatario:
+              agendamento.cliente?.responsavel || agendamento.cliente?.nome || 'Cliente',
+            nomeNegocio: prop.nomeNegocio,
+            nomeServico: agendamento.servico?.nome || 'Atendimento',
+            dataHoraFormatada: dataHoraFmt,
+            linkGerenciar: whatsapp.linkGerenciar
+          });
+
+          await dominioRepo.registrarLogWhatsapp({
+            idProprietario: prop.id,
+            idAgendamento: agendamento.id,
+            canal: 'oficial_meta',
+            telefoneDestino: agendamento.cliente?.whatsapp || '',
+            tipoMensagem,
+            templateNome: WhatsappCloudApiService.getTemplatePadrao(),
+            statusEnvio: envioOficial.sucesso ? 'enviado' : 'erro',
+            metaMessageId: envioOficial.metaMessageId || null,
+            erroDetalhe: envioOficial.erro || null
+          });
+
+          if (envioOficial.sucesso) {
+            agendamento.lembreteEnviadoEm = new Date();
+            await dominioRepo.salvarAgendamento(agendamento);
+            res.json({
+              sucesso: true,
+              modoExecutado: 'oficial_meta',
+              metaMessageId: envioOficial.metaMessageId,
+              whatsapp,
+              lembreteEnviadoEm: agendamento.lembreteEnviadoEm
+            });
+            return;
+          }
+        }
+      }
+
+      // Caminho padrão custo R$ 0: ação manual via wa.me (fallback automático e seguro)
+      await dominioRepo.registrarLogWhatsapp({
+        idProprietario: prop.id,
+        idAgendamento: agendamento.id,
+        canal: 'manual',
+        telefoneDestino: agendamento.cliente?.whatsapp || '',
+        tipoMensagem,
+        statusEnvio: 'aberto_manual'
+      });
+
       agendamento.lembreteEnviadoEm = new Date();
       await dominioRepo.salvarAgendamento(agendamento);
 
       res.json({
         sucesso: true,
+        modoExecutado: 'manual',
         whatsapp,
         lembreteEnviadoEm: agendamento.lembreteEnviadoEm
       });
@@ -1142,6 +1213,71 @@ export class AgendaController {
     } catch (err) {
       console.error('❌ Erro ao remover da lista de espera:', err);
       res.status(500).json({ sucesso: false, mensagem: 'Erro interno ao remover da lista de espera.' });
+    }
+  }
+
+  // --- STATUS E WEBHOOK WHATSAPP CLOUD API OFICIAL (META / BR DID) ---
+  public static async statusWhatsapp(req: AuthenticatedRequest, res: Response): Promise<void> {
+    try {
+      if (!req.user?.id) {
+        res.status(401).json({ sucesso: false, mensagem: 'Não autenticado.' });
+        return;
+      }
+      const prop = await proprietarioRepo.buscarPorUsuarioId(req.user.id);
+      if (!prop) {
+        res.status(404).json({ sucesso: false, mensagem: 'Agenda não encontrada.' });
+        return;
+      }
+      const [acesso, usadosNoMesOficial] = await Promise.all([
+        AssinaturaMiddleware.verificarAcesso(req.user),
+        dominioRepo.contarEnviosWhatsappOficialNoMes(prop.id)
+      ]);
+      const cotaMensalOficial = acesso.isento
+        ? 9999
+        : Number(acesso.assinatura?.tipoAssinatura?.cotaMensalWhatsappOficial || 0);
+
+      res.json({
+        sucesso: true,
+        whatsapp: {
+          oficialConfiguradoNoServidor: WhatsappCloudApiService.isConfigurado(),
+          modoAtual: prop.whatsappModoEnvio || 'manual',
+          envioAutomaticoAtivo: Boolean(prop.whatsappEnvioAutomaticoLembrete),
+          antecedenciaLembreteHoras: prop.whatsappAntecedenciaLembreteHoras || 24,
+          cotaMensalOficial,
+          usadosNoMesOficial,
+          restantesOficial: Math.max(0, cotaMensalOficial - usadosNoMesOficial),
+          templatePadrao: WhatsappCloudApiService.getTemplatePadrao()
+        }
+      });
+    } catch (err) {
+      console.error('❌ Erro ao consultar status WhatsApp:', err);
+      res.status(500).json({ sucesso: false, mensagem: 'Erro ao carregar status do WhatsApp.' });
+    }
+  }
+
+  public static verificarWebhookMeta(req: Request, res: Response): void {
+    const mode = req.query['hub.mode'];
+    const token = req.query['hub.verify_token'];
+    const challenge = req.query['hub.challenge'];
+    const verifyTokenEsperado = process.env.WHATSAPP_VERIFY_TOKEN || 'nesse-horario-meta-webhook-2026';
+
+    if (mode === 'subscribe' && token === verifyTokenEsperado) {
+      res.status(200).send(challenge);
+      return;
+    }
+    res.sendStatus(403);
+  }
+
+  public static receberWebhookMeta(req: Request, res: Response): void {
+    try {
+      const entries = Array.isArray(req.body?.entry) ? req.body.entry : [];
+      if (entries.length > 0) {
+        console.log('📩 [WhatsApp Cloud API Webhook] Evento recebido:', JSON.stringify(entries).slice(0, 300));
+      }
+      res.sendStatus(200);
+    } catch (err) {
+      console.error('❌ Erro ao processar webhook Meta WhatsApp:', err);
+      res.sendStatus(200);
     }
   }
 }

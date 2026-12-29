@@ -8,6 +8,7 @@ import { AgendamentoModel } from '../models/AgendamentoModel';
 import { BloqueioAgendaModel } from '../models/BloqueioAgendaModel';
 import { ProfissionalAgendaModel } from '../models/ProfissionalAgendaModel';
 import { ListaEsperaModel } from '../models/ListaEsperaModel';
+import { WhatsappEnvioLogModel } from '../models/WhatsappEnvioLogModel';
 
 export class AgendaDominioRepository {
   private get servicoRepo() {
@@ -36,6 +37,10 @@ export class AgendaDominioRepository {
 
   private get listaEsperaRepo() {
     return DatabaseClient.getRepository(ListaEsperaModel);
+  }
+
+  private get whatsappLogRepo() {
+    return DatabaseClient.getRepository(WhatsappEnvioLogModel);
   }
 
   // --- PROFISSIONAIS / AGENDAS DISTINTAS ---
@@ -517,5 +522,23 @@ export class AgendaDominioRepository {
 
       return diasOk && periodoOk && faixaOk;
     });
+  }
+
+  // --- LOG E COTA MENSAL DE WHATSAPP ---
+  async registrarLogWhatsapp(dados: Partial<WhatsappEnvioLogModel>): Promise<WhatsappEnvioLogModel> {
+    const entity = this.whatsappLogRepo.create(dados);
+    return this.whatsappLogRepo.save(entity);
+  }
+
+  async contarEnviosWhatsappOficialNoMes(idProprietario: string): Promise<number> {
+    const agora = new Date();
+    const inicioMes = new Date(agora.getFullYear(), agora.getMonth(), 1, 0, 0, 0);
+    return this.whatsappLogRepo
+      .createQueryBuilder('w')
+      .where('w.id_proprietario = :idProprietario', { idProprietario })
+      .andWhere("w.canal = 'oficial_meta'")
+      .andWhere("w.status_envio = 'enviado'")
+      .andWhere('w.created_at >= :inicioMes', { inicioMes: inicioMes.toISOString() })
+      .getCount();
   }
 }

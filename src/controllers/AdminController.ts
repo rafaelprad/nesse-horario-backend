@@ -5,6 +5,7 @@ import { ProprietarioAgendaRepository } from '../repositories/ProprietarioAgenda
 import { AssinaturaRepository } from '../repositories/AssinaturaRepository';
 import { AgendaDominioRepository } from '../repositories/AgendaDominioRepository';
 import { DatabaseClient } from '../config/DatabaseClient';
+import { WhatsappCloudApiService } from '../services/WhatsappCloudApiService';
 
 const usuarioRepo = new UsuarioRepository();
 const proprietarioRepo = new ProprietarioAgendaRepository();
@@ -39,7 +40,8 @@ export class AdminController {
           database: DatabaseClient.isInitialized() ? 'online' : 'offline',
           stripeConfigurado: Boolean(process.env.STRIPE_SECRET_KEY),
           turnstileConfigurado: Boolean(process.env.TURNSTILE_SECRET_KEY),
-          emailConfigurado: Boolean(process.env.SMTP_HOST || process.env.RESEND_API_KEY)
+          emailConfigurado: Boolean(process.env.SMTP_HOST || process.env.RESEND_API_KEY),
+          whatsappOficialConfigurado: WhatsappCloudApiService.isConfigurado()
         },
         proprietariosRecentes: proprietarios.slice(0, 20).map((p) => ({
           id: p.id,

@@ -76,6 +76,8 @@ app.get(
 );
 
 // 6. Rotas Públicas do Cliente Final (Reserva e Desmarcação sem Login — Motor PLG)
+app.get('/api/whatsapp/webhook', AgendaController.verificarWebhookMeta);
+app.post('/api/whatsapp/webhook', AgendaController.receberWebhookMeta);
 app.get('/api/publico/agenda/:slug', publicLimiter, PublicoAgendamentoController.obterAgendaPublica);
 app.post('/api/publico/agendar/:slug', publicLimiter, PublicoAgendamentoController.agendarPublico);
 app.get('/api/publico/reserva/:token', publicLimiter, PublicoAgendamentoController.obterReservaPorToken);
@@ -120,6 +122,7 @@ app.post('/api/agendamentos', ...propGuard, AgendaController.criarAgendamento);
 app.patch('/api/agendamentos/:id/status', ...propGuard, AgendaController.atualizarStatus);
 app.delete('/api/agendamentos/recorrencia/:grupoId', ...propGuard, AgendaController.cancelarSerieRecorrente);
 app.post('/api/agendamentos/:id/whatsapp', ...propGuard, AgendaController.gerarLinkWhatsapp);
+app.get('/api/whatsapp/status', ...propGuard, AgendaController.statusWhatsapp);
 app.get('/api/bloqueios', ...propGuard, AgendaController.listarBloqueios);
 app.post('/api/bloqueios', ...propGuard, AgendaController.criarBloqueio);
 app.delete('/api/bloqueios/:id', ...propGuard, AgendaController.removerBloqueio);

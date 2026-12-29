@@ -24,6 +24,9 @@ export class TipoAssinaturaModel {
   @Column({ name: 'limite_profissionais', type: 'int', default: 1 })
   limiteProfissionais: number;
 
+  @Column({ name: 'cota_mensal_whatsapp_oficial', type: 'int', default: 0 })
+  cotaMensalWhatsappOficial: number;
+
   @Column({ name: 'recursos_json', type: 'jsonb', default: [] })
   recursos: string[];
 

@@ -11,6 +11,7 @@ import { AgendamentoModel } from '../models/AgendamentoModel';
 import { BloqueioAgendaModel } from '../models/BloqueioAgendaModel';
 import { ProfissionalAgendaModel } from '../models/ProfissionalAgendaModel';
 import { ListaEsperaModel } from '../models/ListaEsperaModel';
+import { WhatsappEnvioLogModel } from '../models/WhatsappEnvioLogModel';
 import { TipoAssinaturaModel } from '../models/TipoAssinaturaModel';
 import { ValorAssinaturaModel } from '../models/ValorAssinaturaModel';
 import { UsuarioAssinaturaModel } from '../models/UsuarioAssinaturaModel';
@@ -35,6 +36,7 @@ const entities = [
   BloqueioAgendaModel,
   ProfissionalAgendaModel,
   ListaEsperaModel,
+  WhatsappEnvioLogModel,
   TipoAssinaturaModel,
   ValorAssinaturaModel,
   UsuarioAssinaturaModel,
