@@ -115,6 +115,7 @@ export class AgendaController {
         idPacoteCliente,
         idAgendamentoOrigem,
         dataHoraInicio,
+        dataHoraFim,
         duracaoMin,
         valorCobrado,
         pago = false,
@@ -156,8 +157,35 @@ export class AgendaController {
             prop.whatsapp
           );
       const idProfissionalFinal = profissional?.id || null;
-      const duracaoEfetiva = Number(duracaoMin) || servico?.duracaoMin || prop.duracaoPadraoMin || 60;
       const inicioBase = new Date(dataHoraInicio);
+      if (isNaN(inicioBase.getTime())) {
+        res.status(400).json({ sucesso: false, mensagem: 'Data e hora inicial inválida.' });
+        return;
+      }
+
+      let duracaoMs: number;
+      if (dataHoraFim) {
+        const fimBase = new Date(dataHoraFim);
+        if (isNaN(fimBase.getTime())) {
+          res.status(400).json({ sucesso: false, mensagem: 'Data e hora final inválida.' });
+          return;
+        }
+        if (fimBase.getTime() <= inicioBase.getTime()) {
+          res.status(400).json({
+            sucesso: false,
+            mensagem: 'A data e hora final deve ser posterior à data e hora inicial.'
+          });
+          return;
+        }
+        duracaoMs = fimBase.getTime() - inicioBase.getTime();
+      } else {
+        const duracaoEfetiva = Math.max(
+          5,
+          Number(duracaoMin) || servico?.duracaoMin || prop.duracaoPadraoMin || 60
+        );
+        duracaoMs = duracaoEfetiva * 60 * 1000;
+      }
+
       const datasAlvo = gerarDatasRecorrentes(inicioBase, repetir);
       const ehRecorrente = datasAlvo.length > 1;
       const grupoRecorrenciaId = ehRecorrente ? crypto.randomUUID() : null;
@@ -196,7 +224,7 @@ export class AgendaController {
 
       for (let idx = 0; idx < datasAlvo.length; idx++) {
         const inicioDate = datasAlvo[idx];
-        const fimDate = new Date(inicioDate.getTime() + duracaoEfetiva * 60 * 1000);
+        const fimDate = new Date(inicioDate.getTime() + duracaoMs);
 
         const bloqueioAtivo = await dominioRepo.existeBloqueioHorario(
           prop.id,

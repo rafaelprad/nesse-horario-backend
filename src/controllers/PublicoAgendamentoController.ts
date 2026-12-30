@@ -49,7 +49,15 @@ export class PublicoAgendamentoController {
           ? req.query.idProfissional.trim()
           : profissionais[0]?.id;
 
-      // Calcula slots livres para a data e profissional solicitados
+      const idServicoSelecionado =
+        typeof req.query.idServico === 'string' && req.query.idServico.trim()
+          ? req.query.idServico.trim()
+          : undefined;
+      const servicoSelecionado = idServicoSelecionado
+        ? servicos.find((s) => s.id === idServicoSelecionado)
+        : undefined;
+
+      // Calcula slots livres para a data, profissional e duração mínima/serviço solicitados
       const dataRef = new Date(`${dataStr}T00:00:00-03:00`);
       const diaKey = DIAS_SEMANA[dataRef.getDay()];
       const configDia = prop.horarioFuncionamento?.[diaKey];
@@ -58,8 +66,10 @@ export class PublicoAgendamentoController {
       if (configDia?.ativo) {
         const [iniH, iniM] = configDia.inicio.split(':').map(Number);
         const [fimH, fimM] = configDia.fim.split(':').map(Number);
-        const duracao = prop.duracaoPadraoMin || 60;
-        const intervalo = prop.intervaloEntreSessoesMin || 0;
+        const tempoMinimo = Math.max(5, prop.duracaoPadraoMin || 60);
+        const duracao = Math.max(5, servicoSelecionado?.duracaoMin || tempoMinimo);
+        const intervalo = Math.max(0, prop.intervaloEntreSessoesMin || 0);
+        const passoMin = Math.max(5, Math.min(tempoMinimo, duracao) + intervalo);
 
         const diaInicio = new Date(`${dataStr}T00:00:00-03:00`);
         const diaFim = new Date(`${dataStr}T23:59:59-03:00`);
@@ -89,7 +99,7 @@ export class PublicoAgendamentoController {
           if (!ocupado && !bloqueado && slotInicio.getTime() > Date.now() + 15 * 60 * 1000) {
             horariosDisponiveis.push(`${h}:${m}`);
           }
-          minutosAtuais += duracao + intervalo;
+          minutosAtuais += passoMin;
         }
       }
 

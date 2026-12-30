@@ -84,10 +84,13 @@ export class ProprietarioController {
         slugPublico: slugValidado,
         whatsapp: whatsapp ? String(whatsapp).replace(/\D/g, '') : prop.whatsapp,
         endereco: endereco !== undefined ? String(endereco).trim() : prop.endereco,
-        duracaoPadraoMin: duracaoPadraoMin ? Number(duracaoPadraoMin) : prop.duracaoPadraoMin,
+        duracaoPadraoMin:
+          duracaoPadraoMin !== undefined
+            ? Math.max(5, Math.min(480, Number(duracaoPadraoMin) || prop.duracaoPadraoMin || 30))
+            : prop.duracaoPadraoMin,
         intervaloEntreSessoesMin:
           intervaloEntreSessoesMin !== undefined
-            ? Number(intervaloEntreSessoesMin)
+            ? Math.max(0, Math.min(120, Number(intervaloEntreSessoesMin) || 0))
             : prop.intervaloEntreSessoesMin,
         antecedenciaCancelamentoHoras:
           antecedenciaCancelamentoHoras !== undefined
