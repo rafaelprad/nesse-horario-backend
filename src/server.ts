@@ -81,6 +81,8 @@ app.post('/api/whatsapp/webhook', AgendaController.receberWebhookMeta);
 app.get('/api/publico/agenda/:slug', publicLimiter, PublicoAgendamentoController.obterAgendaPublica);
 app.post('/api/publico/agendar/:slug', publicLimiter, PublicoAgendamentoController.agendarPublico);
 app.get('/api/publico/reserva/:token', publicLimiter, PublicoAgendamentoController.obterReservaPorToken);
+app.get('/api/publico/reserva/:token/evento.ics', publicLimiter, PublicoAgendamentoController.baixarEventoReservaIcal);
+app.get('/api/publico/ical/:token', publicLimiter, PublicoAgendamentoController.obterFeedIcal);
 app.post(
   '/api/publico/reserva/:token/confirmar',
   publicLimiter,
@@ -106,6 +108,11 @@ const propGuard = [
 
 app.get('/api/proprietario/configuracao', ...propGuard, ProprietarioController.obterConfiguracao);
 app.put('/api/proprietario/configuracao', ...propGuard, ProprietarioController.atualizarConfiguracao);
+app.post(
+  '/api/proprietario/calendario-ical/regenerar-token',
+  ...propGuard,
+  ProprietarioController.regenerarTokenCalendarioIcal
+);
 
 app.get('/api/profissionais', ...propGuard, ProprietarioController.listarProfissionais);
 app.post('/api/profissionais', ...propGuard, ProprietarioController.criarProfissional);

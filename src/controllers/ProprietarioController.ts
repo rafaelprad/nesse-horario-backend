@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { Response } from 'express';
 import { AuthenticatedRequest } from '../middlewares/AuthMiddleware';
 import { AssinaturaMiddleware } from '../middlewares/AssinaturaMiddleware';
@@ -59,7 +60,9 @@ export class ProprietarioController {
         tipoComunicadorPadrao,
         whatsappModoEnvio,
         whatsappEnvioAutomaticoLembrete,
-        whatsappAntecedenciaLembreteHoras
+        whatsappAntecedenciaLembreteHoras,
+        calendarioIcalAtivo,
+        calendarioIcalIncluirBloqueios
       } = req.body || {};
 
       let slugValidado = prop.slugPublico;
@@ -75,6 +78,13 @@ export class ProprietarioController {
         }
         slugValidado = slugNorm;
       }
+
+      const icalAtivoFinal =
+        calendarioIcalAtivo !== undefined ? Boolean(calendarioIcalAtivo) : prop.calendarioIcalAtivo;
+      const icalTokenFinal =
+        icalAtivoFinal && !prop.calendarioIcalToken
+          ? crypto.randomBytes(18).toString('hex')
+          : prop.calendarioIcalToken;
 
       const atualizado = await proprietarioRepo.atualizar(prop.id, {
         tipoPessoa: tipoPessoa === 'PJ' ? 'PJ' : tipoPessoa === 'PF' ? 'PF' : prop.tipoPessoa,
@@ -139,13 +149,44 @@ export class ProprietarioController {
         whatsappAntecedenciaLembreteHoras:
           whatsappAntecedenciaLembreteHoras !== undefined
             ? Math.max(1, Number(whatsappAntecedenciaLembreteHoras) || 24)
-            : prop.whatsappAntecedenciaLembreteHoras
+            : prop.whatsappAntecedenciaLembreteHoras,
+        calendarioIcalAtivo: icalAtivoFinal,
+        calendarioIcalToken: icalTokenFinal,
+        calendarioIcalIncluirBloqueios:
+          calendarioIcalIncluirBloqueios !== undefined
+            ? Boolean(calendarioIcalIncluirBloqueios)
+            : prop.calendarioIcalIncluirBloqueios
       });
 
       res.json({ sucesso: true, proprietario: atualizado });
     } catch (err) {
       console.error('❌ Erro ao atualizar configuração da agenda:', err);
       res.status(500).json({ sucesso: false, mensagem: 'Erro interno ao salvar configurações.' });
+    }
+  }
+
+  public static async regenerarTokenCalendarioIcal(req: AuthenticatedRequest, res: Response): Promise<void> {
+    try {
+      const prop = await resolverProprietario(req);
+      if (!prop) {
+        res.status(404).json({ sucesso: false, mensagem: 'Perfil de agenda não encontrado.' });
+        return;
+      }
+
+      const novoToken = crypto.randomBytes(18).toString('hex');
+      const atualizado = await proprietarioRepo.atualizar(prop.id, {
+        calendarioIcalAtivo: true,
+        calendarioIcalToken: novoToken
+      });
+
+      res.json({
+        sucesso: true,
+        calendarioIcalToken: novoToken,
+        proprietario: atualizado
+      });
+    } catch (err) {
+      console.error('❌ Erro ao regenerar token iCal:', err);
+      res.status(500).json({ sucesso: false, mensagem: 'Erro interno ao gerar novo link de calendário.' });
     }
   }
 

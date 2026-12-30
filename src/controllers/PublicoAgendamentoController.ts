@@ -4,6 +4,7 @@ import { AgendaDominioRepository } from '../repositories/AgendaDominioRepository
 import { UsuarioRepository } from '../repositories/UsuarioRepository';
 import { AssinaturaMiddleware } from '../middlewares/AssinaturaMiddleware';
 import { TurnstileService } from '../services/TurnstileService';
+import { IcalService } from '../services/IcalService';
 
 const proprietarioRepo = new ProprietarioAgendaRepository();
 const dominioRepo = new AgendaDominioRepository();
@@ -560,6 +561,87 @@ export class PublicoAgendamentoController {
     } catch (err) {
       console.error('❌ Erro ao registrar na lista de espera pública:', err);
       res.status(500).json({ sucesso: false, mensagem: 'Erro interno ao entrar na lista de espera.' });
+    }
+  }
+
+  public static async obterFeedIcal(req: Request, res: Response): Promise<void> {
+    try {
+      const tokenBruto = String(req.params.token || '').replace(/\.ics$/i, '').trim();
+      if (!tokenBruto) {
+        res.status(404).send('Feed de calendário não encontrado.');
+        return;
+      }
+
+      const prop = await proprietarioRepo.buscarPorCalendarioIcalToken(tokenBruto);
+      if (!prop || !prop.calendarioIcalAtivo) {
+        res.status(404).send('Sincronização de calendário desativada ou link inválido.');
+        return;
+      }
+
+      const idProfissional =
+        typeof req.query.profissional === 'string' && req.query.profissional.trim()
+          ? req.query.profissional.trim()
+          : undefined;
+
+      const inicioJanela = new Date();
+      inicioJanela.setDate(inicioJanela.getDate() - 30);
+      const fimJanela = new Date();
+      fimJanela.setDate(fimJanela.getDate() + 365);
+
+      const [agendamentos, bloqueios, profFiltro] = await Promise.all([
+        dominioRepo.listarAgendamentos(prop.id, inicioJanela, fimJanela, idProfissional),
+        prop.calendarioIcalIncluirBloqueios
+          ? dominioRepo.listarBloqueios(prop.id, inicioJanela, fimJanela, idProfissional)
+          : Promise.resolve([]),
+        idProfissional ? dominioRepo.buscarProfissionalPorId(idProfissional, prop.id) : Promise.resolve(null)
+      ]);
+
+      const appUrl = process.env.APP_URL || 'https://nessehorario.com.br';
+      const ics = IcalService.gerarFeedProprietario({
+        proprietario: prop,
+        agendamentos,
+        bloqueios,
+        nomeProfissionalFiltro: profFiltro?.nome || null,
+        appUrl
+      });
+
+      res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
+      res.setHeader('Content-Disposition', `inline; filename="nesse-horario-${prop.slugPublico}.ics"`);
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      res.status(200).send(ics);
+    } catch (err) {
+      console.error('❌ Erro ao gerar feed iCal:', err);
+      res.status(500).send('Erro interno ao gerar calendário.');
+    }
+  }
+
+  public static async baixarEventoReservaIcal(req: Request, res: Response): Promise<void> {
+    try {
+      const { token } = req.params;
+      const ag = await dominioRepo.buscarAgendamentoPorToken(token);
+      if (!ag) {
+        res.status(404).send('Reserva não encontrada.');
+        return;
+      }
+      const prop = await proprietarioRepo.buscarPorId(ag.idProprietario);
+      if (!prop) {
+        res.status(404).send('Agenda não encontrada.');
+        return;
+      }
+
+      const appUrl = process.env.APP_URL || 'https://nessehorario.com.br';
+      const ics = IcalService.gerarEventoUnicoCliente({
+        agendamento: ag,
+        proprietario: prop,
+        appUrl
+      });
+
+      res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="agendamento-${prop.slugPublico}.ics"`);
+      res.status(200).send(ics);
+    } catch (err) {
+      console.error('❌ Erro ao gerar evento iCal da reserva:', err);
+      res.status(500).send('Erro interno ao gerar arquivo de calendário.');
     }
   }
 }

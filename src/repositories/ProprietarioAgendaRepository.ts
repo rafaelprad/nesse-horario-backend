@@ -22,6 +22,12 @@ export class ProprietarioAgendaRepository {
       .getOne();
   }
 
+  async buscarPorCalendarioIcalToken(token: string): Promise<ProprietarioAgendaModel | null> {
+    const tokenLimpo = token.trim();
+    if (!tokenLimpo) return null;
+    return this.repo.findOne({ where: { calendarioIcalToken: tokenLimpo } });
+  }
+
   async criar(dados: Partial<ProprietarioAgendaModel>): Promise<ProprietarioAgendaModel> {
     const entity = this.repo.create(dados);
     return this.repo.save(entity);

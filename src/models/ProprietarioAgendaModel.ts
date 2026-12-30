@@ -97,6 +97,15 @@ export class ProprietarioAgendaModel {
   @Column({ name: 'whatsapp_antecedencia_lembrete_horas', type: 'int', default: 24 })
   whatsappAntecedenciaLembreteHoras: number;
 
+  @Column({ name: 'calendario_ical_ativo', type: 'boolean', default: false })
+  calendarioIcalAtivo: boolean;
+
+  @Column({ name: 'calendario_ical_token', type: 'varchar', length: 64, nullable: true })
+  calendarioIcalToken: string | null;
+
+  @Column({ name: 'calendario_ical_incluir_bloqueios', type: 'boolean', default: true })
+  calendarioIcalIncluirBloqueios: boolean;
+
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;
 
