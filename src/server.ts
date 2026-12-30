@@ -69,6 +69,7 @@ app.get('/api/assinatura/planos', AssinaturaController.listarPlanos);
 app.get('/api/assinatura/minha', AuthMiddleware.authenticate, AssinaturaController.minhaAssinatura);
 app.post('/api/assinatura/iniciar-trial', AuthMiddleware.authenticate, AssinaturaController.iniciarTrial);
 app.post('/api/pagamento/checkout', AuthMiddleware.authenticate, PagamentoController.criarCheckout);
+app.post('/api/pagamento/portal', AuthMiddleware.authenticate, PagamentoController.abrirPortalCliente);
 app.get(
   '/api/pagamento/verificar-sessao/:sessionId',
   AuthMiddleware.authenticate,
@@ -131,6 +132,7 @@ app.put('/api/pacotes/:id', ...propGuard, ProprietarioController.atualizarPacote
 
 app.get('/api/agendamentos', ...propGuard, AgendaController.listarAgendamentos);
 app.post('/api/agendamentos', ...propGuard, AgendaController.criarAgendamento);
+app.put('/api/agendamentos/:id', ...propGuard, AgendaController.reagendarOuEditar);
 app.patch('/api/agendamentos/:id/status', ...propGuard, AgendaController.atualizarStatus);
 app.delete('/api/agendamentos/recorrencia/:grupoId', ...propGuard, AgendaController.cancelarSerieRecorrente);
 app.post('/api/agendamentos/:id/whatsapp', ...propGuard, AgendaController.gerarLinkWhatsapp);
@@ -150,12 +152,10 @@ app.get('/api/sync/pull', ...propGuard, SyncController.pull);
 app.post('/api/sync/push', ...propGuard, SyncController.push);
 
 // 9. Governança SaaS (Exclusivo Administrador)
-app.get(
-  '/api/admin/metricas',
-  AuthMiddleware.authenticate,
-  AuthMiddleware.requireRole('administrador'),
-  AdminController.metricas
-);
+const adminGuard = [AuthMiddleware.authenticate, AuthMiddleware.requireRole('administrador')];
+app.get('/api/admin/metricas', ...adminGuard, AdminController.metricas);
+app.post('/api/admin/testar-email', ...adminGuard, AdminController.testarEmail);
+app.post('/api/admin/alterar-senha', ...adminGuard, AdminController.alterarSenhaAdmin);
 
 // 10. Error Handler Sanitizado (nunca vaza stack trace em produção)
 app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {

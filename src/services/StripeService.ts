@@ -120,6 +120,18 @@ export class StripeService {
     return { sessionId: session.id, checkoutUrl: session.url, metodoPagamento: 'cartao' };
   }
 
+  public static async criarSessaoPortalCliente(
+    stripeCustomerId: string,
+    returnUrl: string
+  ): Promise<string> {
+    const stripe = this.getClient();
+    const session = await stripe.billingPortal.sessions.create({
+      customer: stripeCustomerId,
+      return_url: returnUrl
+    });
+    return session.url;
+  }
+
   public static validarWebhook(rawBody: Buffer, signature: string): Stripe.Event {
     const stripe = this.getClient();
     const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;

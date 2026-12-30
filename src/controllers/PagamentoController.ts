@@ -111,6 +111,39 @@ export class PagamentoController {
     }
   }
 
+  public static async abrirPortalCliente(req: AuthenticatedRequest, res: Response): Promise<void> {
+    try {
+      if (!req.user?.id) {
+        res.status(401).json({ sucesso: false, mensagem: 'Não autenticado.' });
+        return;
+      }
+
+      const assinatura = await assinaturaRepo.buscarAssinaturaAtiva(req.user.id);
+      if (!assinatura?.stripeCustomerId) {
+        res.status(400).json({
+          sucesso: false,
+          mensagem:
+            'O Portal do Cartão está disponível para assinaturas recorrentes pagas via Cartão de Crédito. Se você pagou via PIX ou está em período de teste, basta escolher um plano abaixo para renovar ou migrar.'
+        });
+        return;
+      }
+
+      const appUrl = (process.env.APP_URL || 'https://nessehorario.com.br').replace(/\/+$/, '');
+      const portalUrl = await StripeService.criarSessaoPortalCliente(
+        assinatura.stripeCustomerId,
+        `${appUrl}/assinatura`
+      );
+      res.json({ sucesso: true, portalUrl });
+    } catch (err: any) {
+      console.error('❌ Erro ao abrir Portal do Cliente Stripe:', err);
+      res.status(500).json({
+        sucesso: false,
+        mensagem:
+          'Não foi possível abrir o Portal de Assinatura. Verifique se o Customer Portal está ativado no painel do Stripe (Configurações → Faturamento → Portal do cliente).'
+      });
+    }
+  }
+
   public static async webhook(req: Request, res: Response): Promise<void> {
     try {
       const sig = req.headers['stripe-signature'];

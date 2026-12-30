@@ -363,6 +363,142 @@ export class AgendaController {
     }
   }
 
+  public static async reagendarOuEditar(req: AuthenticatedRequest, res: Response): Promise<void> {
+    try {
+      if (!req.user?.id) {
+        res.status(401).json({ sucesso: false, mensagem: 'Não autenticado.' });
+        return;
+      }
+      const prop = await proprietarioRepo.buscarPorUsuarioId(req.user.id);
+      if (!prop) {
+        res.status(404).json({ sucesso: false, mensagem: 'Agenda não encontrada.' });
+        return;
+      }
+
+      const { id } = req.params;
+      const agendamento = await dominioRepo.buscarAgendamentoPorId(id, prop.id);
+      if (!agendamento) {
+        res.status(404).json({ sucesso: false, mensagem: 'Agendamento não encontrado.' });
+        return;
+      }
+
+      const {
+        dataHoraInicio,
+        dataHoraFim,
+        idProfissional,
+        formatoAtendimento,
+        tipoComunicador,
+        linkReuniao,
+        valorCobrado,
+        corHex,
+        observacoes
+      } = req.body || {};
+
+      const novoInicio = dataHoraInicio ? new Date(dataHoraInicio) : new Date(agendamento.dataHoraInicio);
+      const duracaoOriginalMs = Math.max(
+        5 * 60 * 1000,
+        new Date(agendamento.dataHoraFim).getTime() - new Date(agendamento.dataHoraInicio).getTime()
+      );
+      const novoFim = dataHoraFim
+        ? new Date(dataHoraFim)
+        : dataHoraInicio
+        ? new Date(novoInicio.getTime() + duracaoOriginalMs)
+        : new Date(agendamento.dataHoraFim);
+
+      if (isNaN(novoInicio.getTime()) || isNaN(novoFim.getTime())) {
+        res.status(400).json({ sucesso: false, mensagem: 'Data/hora de início ou fim inválida.' });
+        return;
+      }
+      if (novoFim.getTime() <= novoInicio.getTime()) {
+        res.status(400).json({
+          sucesso: false,
+          mensagem: 'A data e hora final deve ser posterior à data e hora inicial.'
+        });
+        return;
+      }
+
+      const idProfFinal =
+        idProfissional !== undefined
+          ? idProfissional
+            ? String(idProfissional)
+            : null
+          : agendamento.idProfissional;
+
+      const mudouHorarioOuProf =
+        novoInicio.getTime() !== new Date(agendamento.dataHoraInicio).getTime() ||
+        novoFim.getTime() !== new Date(agendamento.dataHoraFim).getTime() ||
+        idProfFinal !== agendamento.idProfissional;
+
+      if (mudouHorarioOuProf && !agendamento.status.startsWith('cancelado')) {
+        const bloqueioAtivo = await dominioRepo.existeBloqueioHorario(
+          prop.id,
+          novoInicio,
+          novoFim,
+          idProfFinal
+        );
+        if (bloqueioAtivo) {
+          res.status(409).json({
+            sucesso: false,
+            mensagem: `Horário bloqueado na agenda (${bloqueioAtivo.titulo}).`
+          });
+          return;
+        }
+
+        const conflito = await dominioRepo.existeConflitoHorario(
+          prop.id,
+          novoInicio,
+          novoFim,
+          agendamento.id,
+          idProfFinal
+        );
+        if (conflito) {
+          res.status(409).json({
+            sucesso: false,
+            mensagem: 'Já existe outro agendamento confirmado nesse novo horário.'
+          });
+          return;
+        }
+      }
+
+      agendamento.dataHoraInicio = novoInicio;
+      agendamento.dataHoraFim = novoFim;
+      if (idProfissional !== undefined) agendamento.idProfissional = idProfFinal;
+      if (formatoAtendimento === 'online' || formatoAtendimento === 'presencial') {
+        agendamento.formatoAtendimento = formatoAtendimento;
+        if (formatoAtendimento === 'presencial') {
+          agendamento.linkReuniao = null;
+          agendamento.tipoComunicador = null;
+        }
+      }
+      if (tipoComunicador !== undefined && agendamento.formatoAtendimento === 'online') {
+        agendamento.tipoComunicador = tipoComunicador ? String(tipoComunicador).trim() : null;
+      }
+      if (linkReuniao !== undefined && agendamento.formatoAtendimento === 'online') {
+        agendamento.linkReuniao = linkReuniao ? String(linkReuniao).trim() : null;
+      }
+      if (valorCobrado !== undefined && agendamento.tipoAtendimento === 'individual') {
+        agendamento.valorCobrado = Math.max(0, Number(valorCobrado) || 0).toFixed(2);
+      }
+      if (corHex !== undefined) {
+        agendamento.corHex = corHex ? String(corHex).trim() : agendamento.corHex;
+      }
+      if (observacoes !== undefined) {
+        agendamento.observacoes = observacoes ? String(observacoes).trim() : null;
+      }
+      if (mudouHorarioOuProf) {
+        // Se mudou o horário, limpa confirmação antiga para o cliente confirmar o novo horário
+        agendamento.confirmadoClienteEm = null;
+      }
+
+      const salvo = await dominioRepo.salvarAgendamento(agendamento);
+      const completo = (await dominioRepo.buscarAgendamentoPorId(salvo.id, prop.id)) || salvo;
+      res.json({ sucesso: true, agendamento: completo });
+    } catch (err) {
+      console.error('❌ Erro ao reagendar/editar agendamento:', err);
+      res.status(500).json({ sucesso: false, mensagem: 'Erro interno ao editar agendamento.' });
+    }
+  }
+
   public static async atualizarStatus(req: AuthenticatedRequest, res: Response): Promise<void> {
     try {
       if (!req.user?.id) {
