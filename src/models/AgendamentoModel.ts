@@ -102,6 +102,9 @@ export class AgendamentoModel {
   @Column({ name: 'lembrete_enviado_em', type: 'timestamptz', nullable: true })
   lembreteEnviadoEm: Date | null;
 
+  @Column({ name: 'confirmado_cliente_em', type: 'timestamptz', nullable: true })
+  confirmadoClienteEm: Date | null;
+
   @Column({ name: 'motivo_cancelamento', type: 'text', nullable: true })
   motivoCancelamento: string | null;
 

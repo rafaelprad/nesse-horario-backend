@@ -358,6 +358,7 @@ export class PublicoAgendamentoController {
           dataHoraInicio: agendamento.dataHoraInicio,
           dataHoraFim: agendamento.dataHoraFim,
           status: agendamento.status,
+          confirmadoClienteEm: agendamento.confirmadoClienteEm,
           antecedenciaCancelamentoHoras: antecedenciaMin,
           podeDesmarcar
         }
@@ -365,6 +366,39 @@ export class PublicoAgendamentoController {
     } catch (err) {
       console.error('❌ Erro ao consultar reserva por token:', err);
       res.status(500).json({ sucesso: false, mensagem: 'Erro interno ao consultar reserva.' });
+    }
+  }
+
+  public static async confirmarPresencaPorToken(req: Request, res: Response): Promise<void> {
+    try {
+      const { token } = req.params;
+      const agendamento = await dominioRepo.buscarAgendamentoPorToken(token);
+      if (!agendamento) {
+        res.status(404).json({ sucesso: false, mensagem: 'Reserva não encontrada.' });
+        return;
+      }
+
+      if (agendamento.status !== 'confirmado') {
+        res.status(400).json({
+          sucesso: false,
+          mensagem: 'Este agendamento não está mais ativo para confirmação.'
+        });
+        return;
+      }
+
+      if (!agendamento.confirmadoClienteEm) {
+        agendamento.confirmadoClienteEm = new Date();
+        await dominioRepo.salvarAgendamento(agendamento);
+      }
+
+      res.json({
+        sucesso: true,
+        mensagem: 'Presença confirmada com sucesso! Te esperamos nesse horário.',
+        confirmadoClienteEm: agendamento.confirmadoClienteEm
+      });
+    } catch (err) {
+      console.error('❌ Erro ao confirmar presença pelo cliente:', err);
+      res.status(500).json({ sucesso: false, mensagem: 'Erro interno ao confirmar presença.' });
     }
   }
 

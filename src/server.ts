@@ -82,6 +82,11 @@ app.get('/api/publico/agenda/:slug', publicLimiter, PublicoAgendamentoController
 app.post('/api/publico/agendar/:slug', publicLimiter, PublicoAgendamentoController.agendarPublico);
 app.get('/api/publico/reserva/:token', publicLimiter, PublicoAgendamentoController.obterReservaPorToken);
 app.post(
+  '/api/publico/reserva/:token/confirmar',
+  publicLimiter,
+  PublicoAgendamentoController.confirmarPresencaPorToken
+);
+app.post(
   '/api/publico/reserva/:token/cancelar',
   publicLimiter,
   PublicoAgendamentoController.cancelarReservaPorToken

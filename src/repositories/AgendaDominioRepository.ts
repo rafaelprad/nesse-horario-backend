@@ -325,7 +325,16 @@ export class AgendaDominioRepository {
   }
 
   async criarAgendamento(dados: Partial<AgendamentoModel>): Promise<AgendamentoModel> {
-    const tokenPublico = dados.tokenPublico || crypto.randomBytes(24).toString('hex');
+    const alfabeto = 'abcdefghjkmnpqrstuvwxyz23456789';
+    const gerarTokenCurto = () => {
+      const bytes = crypto.randomBytes(8);
+      let out = '';
+      for (let i = 0; i < 8; i++) {
+        out += alfabeto[bytes[i] % alfabeto.length];
+      }
+      return out;
+    };
+    const tokenPublico = dados.tokenPublico || gerarTokenCurto();
     const entity = this.agendamentoRepo.create({
       ...dados,
       tokenPublico

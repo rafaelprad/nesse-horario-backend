@@ -3,6 +3,7 @@ export interface MensagemWhatsappParams {
   responsavelCliente?: string | null;
   telefoneCliente: string;
   nomeNegocio: string;
+  slugPublico?: string | null;
   nomeProfissional?: string | null;
   nomeServico: string;
   dataHoraInicio: Date;
@@ -37,7 +38,9 @@ export class WhatsappTemplateService {
   } {
     const appUrl = (process.env.APP_URL || 'https://nessehorario.com.br').replace(/\/+$/, '');
     const dominioPlg = (process.env.PUBLIC_DOMAIN || 'nessehorario.com.br').replace(/^https?:\/\//, '');
-    const linkGerenciar = `${appUrl}/r/${params.tokenPublico}`;
+    const linkGerenciar = params.slugPublico
+      ? `${appUrl}/confirmacao/${encodeURIComponent(params.slugPublico)}/${params.tokenPublico}`
+      : `${appUrl}/r/${params.tokenPublico}`;
 
     const dataFormatada = params.dataHoraInicio.toLocaleDateString('pt-BR', {
       weekday: 'long',
@@ -120,7 +123,7 @@ export class WhatsappTemplateService {
 
     if (params.tipoMensagem !== 'cancelamento') {
       linhas.push('');
-      linhas.push(`🔗 Precisa consultar ou desmarcar? Acesse: ${linkGerenciar}`);
+      linhas.push(`🔗 Confirmar presença ou desmarcar: ${linkGerenciar}`);
     }
 
     // Assinatura Orgânica PLG (Motor Viral)
