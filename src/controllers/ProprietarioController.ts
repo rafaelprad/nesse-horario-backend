@@ -45,6 +45,7 @@ export class ProprietarioController {
         whatsapp,
         endereco,
         duracaoPadraoMin,
+        valorAtendimentoPadrao,
         intervaloEntreSessoesMin,
         antecedenciaCancelamentoHoras,
         horarioFuncionamento,
@@ -98,6 +99,10 @@ export class ProprietarioController {
           duracaoPadraoMin !== undefined
             ? Math.max(5, Math.min(480, Number(duracaoPadraoMin) || prop.duracaoPadraoMin || 30))
             : prop.duracaoPadraoMin,
+        valorAtendimentoPadrao:
+          valorAtendimentoPadrao !== undefined
+            ? Math.max(0, Number(valorAtendimentoPadrao) || 0).toFixed(2)
+            : prop.valorAtendimentoPadrao,
         intervaloEntreSessoesMin:
           intervaloEntreSessoesMin !== undefined
             ? Math.max(0, Math.min(120, Number(intervaloEntreSessoesMin) || 0))
@@ -157,6 +162,19 @@ export class ProprietarioController {
             ? Boolean(calendarioIcalIncluirBloqueios)
             : prop.calendarioIcalIncluirBloqueios
       });
+
+      if (valorAtendimentoPadrao !== undefined) {
+        const novoValorFmt = Math.max(0, Number(valorAtendimentoPadrao) || 0).toFixed(2);
+        const servicosAtuais = await dominioRepo.listarServicos(prop.id, false);
+        const servicoPadrao = servicosAtuais.find(
+          (s) => s.nome.trim().toLowerCase() === 'atendimento padrão'
+        );
+        if (servicoPadrao) {
+          await dominioRepo.atualizarServico(servicoPadrao.id, prop.id, {
+            valorIndividual: novoValorFmt
+          });
+        }
+      }
 
       res.json({ sucesso: true, proprietario: atualizado });
     } catch (err) {
@@ -257,7 +275,12 @@ export class ProprietarioController {
         ...(req.body.descricao !== undefined ? { descricao: req.body.descricao } : {}),
         ...(req.body.duracaoMin !== undefined ? { duracaoMin: Number(req.body.duracaoMin) } : {}),
         ...(req.body.valorIndividual !== undefined
-          ? { valorIndividual: Number(req.body.valorIndividual).toFixed(2) }
+          ? { valorIndividual: Math.max(0, Number(req.body.valorIndividual) || 0).toFixed(2) }
+          : {}),
+        ...(req.body.formatoPadrao === 'online' ||
+        req.body.formatoPadrao === 'ambos' ||
+        req.body.formatoPadrao === 'presencial'
+          ? { formatoPadrao: req.body.formatoPadrao }
           : {}),
         ...(req.body.corHex !== undefined ? { corHex: String(req.body.corHex) } : {}),
         ...(req.body.ativo !== undefined ? { ativo: Boolean(req.body.ativo) } : {})

@@ -266,7 +266,9 @@ export class AgendaController {
         let pacoteIdFinal: string | null = null;
         let creditoConsumido = false;
         let valorFinal =
-          modalidade === 'retorno' ? 0 : Number(valorCobrado ?? servico?.valorIndividual ?? 0);
+          modalidade === 'retorno'
+            ? 0
+            : Number(valorCobrado ?? servico?.valorIndividual ?? prop.valorAtendimentoPadrao ?? 0);
 
         if (modalidade === 'pacote') {
           try {
@@ -862,7 +864,7 @@ export class AgendaController {
         }
         const cobrado = Number(ag.valorCobrado || 0);
         if (cobrado > 0) return cobrado;
-        return Number(ag.servico?.valorIndividual || 0);
+        return Number(ag.servico?.valorIndividual || prop.valorAtendimentoPadrao || 0);
       };
 
       let valorRealizado = 0;

@@ -49,6 +49,9 @@ export class ProprietarioAgendaModel {
   @Column({ name: 'duracao_padrao_min', type: 'int', default: 60 })
   duracaoPadraoMin: number;
 
+  @Column({ name: 'valor_atendimento_padrao', type: 'numeric', precision: 10, scale: 2, default: 100 })
+  valorAtendimentoPadrao: string;
+
   @Column({ name: 'intervalo_entre_sessoes_min', type: 'int', default: 0 })
   intervaloEntreSessoesMin: number;
 
