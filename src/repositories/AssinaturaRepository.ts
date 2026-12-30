@@ -200,6 +200,30 @@ export class AssinaturaRepository {
     return (await this.buscarAssinaturaAtiva(params.idUsuario)) || saved;
   }
 
+  async renovarPorStripeSubscription(params: {
+    stripeSubscriptionId: string;
+    invoiceId: string;
+    valorPago?: number;
+    moeda?: string;
+  }): Promise<void> {
+    const assinatura = await this.usuarioAssinaturaRepo.findOne({
+      where: { stripeSubscriptionId: params.stripeSubscriptionId }
+    });
+    if (!assinatura) return;
+
+    await this.ativarOuRenovarAssinatura({
+      idUsuario: assinatura.idUsuario,
+      idTipoAssinatura: assinatura.idTipoAssinatura,
+      periodicidade: assinatura.periodicidade === 'anual' ? 'anual' : 'mensal',
+      moeda: (params.moeda || assinatura.moeda || 'BRL').toUpperCase(),
+      stripeCustomerId: assinatura.stripeCustomerId,
+      stripeSubscriptionId: params.stripeSubscriptionId,
+      stripeSessionId: params.invoiceId,
+      valorPago: params.valorPago,
+      eventoOrigem: 'webhook_invoice_payment_succeeded'
+    });
+  }
+
   async cancelarPorStripeSubscription(stripeSubscriptionId: string): Promise<void> {
     await this.usuarioAssinaturaRepo.update(
       { stripeSubscriptionId },

@@ -154,6 +154,28 @@ export class PagamentoController {
             });
           }
         }
+      } else if (event.type === 'invoice.payment_succeeded') {
+        const invoice = event.data.object as Stripe.Invoice & {
+          subscription?: string | { id?: string } | null;
+          parent?: {
+            subscription_details?: {
+              subscription?: string | { id?: string } | null;
+            } | null;
+          } | null;
+        };
+        const subRaw =
+          invoice.subscription ||
+          invoice.parent?.subscription_details?.subscription ||
+          null;
+        const subId = typeof subRaw === 'string' ? subRaw : subRaw?.id || null;
+        if (subId && invoice.billing_reason !== 'subscription_create') {
+          await assinaturaRepo.renovarPorStripeSubscription({
+            stripeSubscriptionId: subId,
+            invoiceId: invoice.id,
+            valorPago: typeof invoice.amount_paid === 'number' ? invoice.amount_paid / 100 : undefined,
+            moeda: invoice.currency ? invoice.currency.toUpperCase() : 'BRL'
+          });
+        }
       } else if (event.type === 'customer.subscription.deleted') {
         const sub = event.data.object as Stripe.Subscription;
         await assinaturaRepo.cancelarPorStripeSubscription(sub.id);
