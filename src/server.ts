@@ -65,9 +65,10 @@ app.post('/api/autenticacao/logout-all', AuthMiddleware.authenticate, Autenticac
 app.get('/api/autenticacao/perfil', AuthMiddleware.authenticate, AutenticacaoController.perfil);
 
 // 5. Assinatura & Pagamentos Stripe (Acessíveis antes do paywall)
-app.get('/api/assinatura/planos', AssinaturaController.listarPlanos);
+app.get('/api/assinatura/planos', AuthMiddleware.authenticateOptional, AssinaturaController.listarPlanos);
 app.get('/api/assinatura/minha', AuthMiddleware.authenticate, AssinaturaController.minhaAssinatura);
 app.post('/api/assinatura/iniciar-trial', AuthMiddleware.authenticate, AssinaturaController.iniciarTrial);
+app.post('/api/assinatura/cancelar', AuthMiddleware.authenticate, AssinaturaController.cancelarMinhaAssinatura);
 app.post('/api/pagamento/checkout', AuthMiddleware.authenticate, PagamentoController.criarCheckout);
 app.post('/api/pagamento/portal', AuthMiddleware.authenticate, PagamentoController.abrirPortalCliente);
 app.get(

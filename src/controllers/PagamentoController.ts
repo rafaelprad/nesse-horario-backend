@@ -3,6 +3,10 @@ import Stripe from 'stripe';
 import { AuthenticatedRequest } from '../middlewares/AuthMiddleware';
 import { AssinaturaRepository } from '../repositories/AssinaturaRepository';
 import { MetodoPagamentoCheckout, StripeService } from '../services/StripeService';
+import {
+  isEmailElegivelPlanoExclusivoTeste,
+  PLANO_EXCLUSIVO_TESTE_CODIGO
+} from '../constants/AssinaturaConstants';
 
 const assinaturaRepo = new AssinaturaRepository();
 
@@ -20,11 +24,28 @@ export class PagamentoController {
         moeda = 'BRL',
         metodoPagamento = 'cartao'
       } = req.body || {};
-      const periodicidadeNorm: 'mensal' | 'anual' = periodicidade === 'anual' ? 'anual' : 'mensal';
+      const codigoNorm = String(codigoPlano || '').trim();
+      if (
+        codigoNorm === PLANO_EXCLUSIVO_TESTE_CODIGO &&
+        !isEmailElegivelPlanoExclusivoTeste(req.user.email)
+      ) {
+        res.status(403).json({
+          sucesso: false,
+          mensagem: 'Este plano exclusivo não está disponível para esta conta.'
+        });
+        return;
+      }
+
+      const periodicidadeNorm: 'mensal' | 'anual' =
+        codigoNorm === PLANO_EXCLUSIVO_TESTE_CODIGO
+          ? 'mensal'
+          : periodicidade === 'anual'
+          ? 'anual'
+          : 'mensal';
       const metodoNorm: MetodoPagamentoCheckout = metodoPagamento === 'pix' ? 'pix' : 'cartao';
       const moedaNorm = metodoNorm === 'pix' ? 'BRL' : String(moeda || 'BRL').toUpperCase();
 
-      const plano = await assinaturaRepo.buscarPlanoPorCodigo(String(codigoPlano || ''));
+      const plano = await assinaturaRepo.buscarPlanoPorCodigo(codigoNorm);
       if (!plano) {
         res.status(404).json({ sucesso: false, mensagem: 'Plano selecionado não encontrado.' });
         return;

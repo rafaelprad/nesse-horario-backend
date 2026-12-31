@@ -56,6 +56,35 @@ export class AuthMiddleware {
     }
   };
 
+  public static authenticateOptional = async (
+    req: AuthenticatedRequest,
+    _res: Response,
+    next: NextFunction
+  ): Promise<void> => {
+    try {
+      const authHeader = req.headers.authorization || '';
+      if (!authHeader.startsWith('Bearer ')) {
+        next();
+        return;
+      }
+      const token = authHeader.slice(7).trim();
+      const secret = process.env.JWT_SECRET || 'NesseHor@rio#JWT2026*';
+      try {
+        const decoded = jwt.verify(token, secret, { algorithms: ['HS256'] }) as AuthenticatedUser;
+        const ativo = await usuarioRepo.tokenEstaAtivo(decoded.id, token);
+        if (ativo) {
+          req.user = decoded;
+          req.authToken = token;
+        }
+      } catch {
+        // segue como visitante anônimo sem bloquear rota pública
+      }
+      next();
+    } catch {
+      next();
+    }
+  };
+
   public static requireRole = (...rolesPermitidas: string[]) => {
     const permitidasNorm = rolesPermitidas.map((r) => r.toLowerCase());
     return (req: AuthenticatedRequest, res: Response, next: NextFunction): void => {

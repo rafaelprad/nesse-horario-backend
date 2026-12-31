@@ -182,6 +182,9 @@ export class AssinaturaRepository {
       if (params.stripeSubscriptionId) assinatura.stripeSubscriptionId = params.stripeSubscriptionId;
       assinatura.dataInicio = agora;
       assinatura.dataFim = dataFim;
+      assinatura.cancelarAoFimPeriodo = false;
+      assinatura.canceladaEm = null;
+      assinatura.motivoCancelamento = null;
     }
 
     const saved = await this.usuarioAssinaturaRepo.save(assinatura);
@@ -224,10 +227,43 @@ export class AssinaturaRepository {
     });
   }
 
+  async registrarCancelamentoUsuario(params: {
+    idAssinatura: string;
+    imediato: boolean;
+    motivo?: string | null;
+  }): Promise<UsuarioAssinaturaModel | null> {
+    const agora = new Date();
+    if (params.imediato) {
+      await this.usuarioAssinaturaRepo.update(
+        { id: params.idAssinatura },
+        {
+          status: 'cancelada',
+          cancelarAoFimPeriodo: false,
+          canceladaEm: agora,
+          dataFim: agora,
+          motivoCancelamento: params.motivo ? params.motivo.trim() : null
+        }
+      );
+    } else {
+      await this.usuarioAssinaturaRepo.update(
+        { id: params.idAssinatura },
+        {
+          cancelarAoFimPeriodo: true,
+          canceladaEm: agora,
+          motivoCancelamento: params.motivo ? params.motivo.trim() : null
+        }
+      );
+    }
+    return this.usuarioAssinaturaRepo.findOne({
+      where: { id: params.idAssinatura },
+      relations: ['tipoAssinatura']
+    });
+  }
+
   async cancelarPorStripeSubscription(stripeSubscriptionId: string): Promise<void> {
     await this.usuarioAssinaturaRepo.update(
       { stripeSubscriptionId },
-      { status: 'cancelada' }
+      { status: 'cancelada', canceladaEm: new Date() }
     );
   }
 
@@ -250,7 +286,9 @@ export class AssinaturaRepository {
     let mrr = 0;
     for (const item of ativas) {
       const codigo = item.tipoAssinatura?.codigo;
-      if (codigo === 'rede_pj_ilimitado') {
+      if (codigo === 'teste_exclusivo_1_real') {
+        mrr += 1.0;
+      } else if (codigo === 'rede_pj_ilimitado') {
         mrr += item.periodicidade === 'anual' ? 1439 / 12 : 159.9;
       } else if (codigo === 'clinica_pj_10') {
         mrr += item.periodicidade === 'anual' ? 809 / 12 : 89.9;

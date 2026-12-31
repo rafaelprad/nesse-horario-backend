@@ -48,6 +48,15 @@ export class UsuarioAssinaturaModel {
   @Column({ name: 'data_fim', type: 'timestamptz', nullable: true })
   dataFim: Date | null;
 
+  @Column({ name: 'cancelar_ao_fim_periodo', type: 'boolean', default: false })
+  cancelarAoFimPeriodo: boolean;
+
+  @Column({ name: 'cancelada_em', type: 'timestamptz', nullable: true })
+  canceladaEm: Date | null;
+
+  @Column({ name: 'motivo_cancelamento', type: 'text', nullable: true })
+  motivoCancelamento: string | null;
+
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;
 

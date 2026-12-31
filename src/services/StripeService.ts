@@ -132,6 +132,29 @@ export class StripeService {
     return session.url;
   }
 
+  public static async cancelarAssinaturaStripe(
+    stripeSubscriptionId: string,
+    cancelarAoFimDoPeriodo = true
+  ): Promise<{ canceladaNoStripe: boolean; imediata: boolean }> {
+    const stripe = this.getClient();
+    try {
+      if (cancelarAoFimDoPeriodo) {
+        await stripe.subscriptions.update(stripeSubscriptionId, {
+          cancel_at_period_end: true
+        });
+        return { canceladaNoStripe: true, imediata: false };
+      }
+      await stripe.subscriptions.cancel(stripeSubscriptionId);
+      return { canceladaNoStripe: true, imediata: true };
+    } catch (err: any) {
+      // Se já foi cancelada anteriormente no Stripe, não impede atualização local justa
+      if (err?.code === 'resource_missing' || err?.statusCode === 404) {
+        return { canceladaNoStripe: true, imediata: !cancelarAoFimDoPeriodo };
+      }
+      throw err;
+    }
+  }
+
   public static validarWebhook(rawBody: Buffer, signature: string): Stripe.Event {
     const stripe = this.getClient();
     const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
