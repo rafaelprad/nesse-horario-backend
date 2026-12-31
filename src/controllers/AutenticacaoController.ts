@@ -8,6 +8,7 @@ import { AssinaturaRepository } from '../repositories/AssinaturaRepository';
 import { TurnstileService } from '../services/TurnstileService';
 import { EmailService } from '../services/EmailService';
 import { AuthenticatedRequest } from '../middlewares/AuthMiddleware';
+import { gerarHashLgpd, registrarLogLgpd, VERSAO_TERMOS_LGPD } from './LgpdController';
 
 const usuarioRepo = new UsuarioRepository();
 const proprietarioRepo = new ProprietarioAgendaRepository();
@@ -39,8 +40,18 @@ export class AutenticacaoController {
         nomeNegocio,
         categoria,
         whatsapp,
-        turnstileToken
+        turnstileToken,
+        aceiteLgpd
       } = req.body || {};
+
+      if (aceiteLgpd !== true) {
+        res.status(400).json({
+          sucesso: false,
+          mensagem:
+            'Para criar sua conta, é obrigatório ler e concordar com os Termos de Uso e a Política de Privacidade (LGPD).'
+        });
+        return;
+      }
 
       const captchaOk = await TurnstileService.verificarToken(turnstileToken, req.ip);
       if (!captchaOk) {
@@ -70,6 +81,13 @@ export class AutenticacaoController {
         return;
       }
 
+      const ipCadastro = String(
+        req.headers['cf-connecting-ip'] ||
+          (typeof req.headers['x-forwarded-for'] === 'string' ? req.headers['x-forwarded-for'].split(',')[0] : '') ||
+          req.ip ||
+          ''
+      ).trim();
+
       const senhaHash = await bcrypt.hash(String(senha), 10);
       const novoUsuario = await usuarioRepo.criarUsuario({
         nome: String(nome).trim(),
@@ -77,7 +95,18 @@ export class AutenticacaoController {
         senhaHash,
         telefone: telefone ? String(telefone).trim() : null,
         idTipoUsuario: tipoProp.id,
-        ativo: true
+        ativo: true,
+        lgpdAceitoEm: new Date(),
+        lgpdVersaoTermos: VERSAO_TERMOS_LGPD,
+        lgpdIpHash: ipCadastro ? gerarHashLgpd(ipCadastro) : null
+      });
+
+      await registrarLogLgpd({
+        usuarioIdOuEmail: novoUsuario.id,
+        tipoSolicitacao: 'consentimento_cadastro',
+        versaoTermos: VERSAO_TERMOS_LGPD,
+        ip: ipCadastro,
+        detalhe: 'Aceite explícito dos Termos de Uso e Política de Privacidade no cadastro.'
       });
 
       const tipoPessoaNorm: 'PF' | 'PJ' = String(tipoPessoa).toUpperCase() === 'PJ' ? 'PJ' : 'PF';

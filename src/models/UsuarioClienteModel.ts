@@ -39,6 +39,15 @@ export class UsuarioClienteModel {
   @Column({ name: 'trial_utilizado', type: 'boolean', default: false })
   trialUtilizado: boolean;
 
+  @Column({ name: 'lgpd_aceito_em', type: 'timestamptz', nullable: true })
+  lgpdAceitoEm: Date | null;
+
+  @Column({ name: 'lgpd_versao_termos', type: 'varchar', length: 20, nullable: true })
+  lgpdVersaoTermos: string | null;
+
+  @Column({ name: 'lgpd_ip_hash', type: 'varchar', length: 64, nullable: true })
+  lgpdIpHash: string | null;
+
   @Column({ name: 'ultimo_acesso', type: 'timestamptz', nullable: true })
   ultimoAcesso: Date | null;
 

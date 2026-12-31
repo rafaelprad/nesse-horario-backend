@@ -16,6 +16,7 @@ import { PagamentoController } from './controllers/PagamentoController';
 import { SyncController } from './controllers/SyncController';
 import { AdminController } from './controllers/AdminController';
 import { AuditoriaController } from './controllers/AuditoriaController';
+import { LgpdController } from './controllers/LgpdController';
 
 const app = express();
 
@@ -66,6 +67,10 @@ app.post('/api/autenticacao/logout', AuthMiddleware.authenticate, AutenticacaoCo
 app.post('/api/autenticacao/logout-all', AuthMiddleware.authenticate, AutenticacaoController.logoutAll);
 app.get('/api/autenticacao/perfil', AuthMiddleware.authenticate, AutenticacaoController.perfil);
 
+// 4.1 Direitos do Titular LGPD (Art. 18 — acessíveis mesmo fora de assinatura ativa)
+app.get('/api/lgpd/exportar-dados', AuthMiddleware.authenticate, LgpdController.exportarMeusDados);
+app.post('/api/lgpd/excluir-conta', AuthMiddleware.authenticate, LgpdController.excluirMinhaConta);
+
 // 5. Assinatura & Pagamentos Stripe (Acessíveis antes do paywall)
 app.get('/api/assinatura/planos', AuthMiddleware.authenticateOptional, AssinaturaController.listarPlanos);
 app.get('/api/assinatura/minha', AuthMiddleware.authenticate, AssinaturaController.minhaAssinatura);
@@ -86,6 +91,7 @@ app.post(
   AuthMiddleware.authenticateOptional,
   AuditoriaController.registrarAcesso
 );
+app.post('/api/publico/lgpd/solicitacao', publicLimiter, LgpdController.criarSolicitacaoDpo);
 app.get('/api/whatsapp/webhook', AgendaController.verificarWebhookMeta);
 app.post('/api/whatsapp/webhook', AgendaController.receberWebhookMeta);
 app.get('/api/publico/agenda/:slug', publicLimiter, PublicoAgendamentoController.obterAgendaPublica);
@@ -167,6 +173,8 @@ app.get('/api/admin/auditoria-acessos', ...adminGuard, AuditoriaController.obter
 app.get('/api/admin/auditoria-exclusoes', ...adminGuard, AuditoriaController.listarExclusoesIp);
 app.post('/api/admin/auditoria-exclusoes/ip', ...adminGuard, AuditoriaController.adicionarExclusaoIp);
 app.delete('/api/admin/auditoria-exclusoes/:id', ...adminGuard, AuditoriaController.removerExclusaoIp);
+app.get('/api/admin/lgpd-chamados', ...adminGuard, LgpdController.listarChamadosDpo);
+app.patch('/api/admin/lgpd-chamados/:id', ...adminGuard, LgpdController.atualizarChamadoDpo);
 app.post('/api/admin/testar-email', ...adminGuard, AdminController.testarEmail);
 app.post('/api/admin/alterar-senha', ...adminGuard, AdminController.alterarSenhaAdmin);
 
