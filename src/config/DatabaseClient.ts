@@ -17,6 +17,7 @@ import { ValorAssinaturaModel } from '../models/ValorAssinaturaModel';
 import { UsuarioAssinaturaModel } from '../models/UsuarioAssinaturaModel';
 import { UsuarioVigenciaAssinaturaModel } from '../models/UsuarioVigenciaAssinaturaModel';
 import { SyncItemModel } from '../models/SyncItemModel';
+import { AuditoriaAcessoModel } from '../models/AuditoriaAcessoModel';
 
 const isSslEnabled =
   process.env.DB_SSL === 'true' ||
@@ -41,7 +42,8 @@ const entities = [
   ValorAssinaturaModel,
   UsuarioAssinaturaModel,
   UsuarioVigenciaAssinaturaModel,
-  SyncItemModel
+  SyncItemModel,
+  AuditoriaAcessoModel
 ];
 
 const dataSourceConfig = process.env.DATABASE_URL

@@ -15,6 +15,7 @@ import { AssinaturaController } from './controllers/AssinaturaController';
 import { PagamentoController } from './controllers/PagamentoController';
 import { SyncController } from './controllers/SyncController';
 import { AdminController } from './controllers/AdminController';
+import { AuditoriaController } from './controllers/AuditoriaController';
 
 const app = express();
 
@@ -43,6 +44,7 @@ app.use(InputValidationMiddleware);
 
 const authLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, maxRequests: 40, prefix: 'auth' });
 const publicLimiter = createRateLimiter({ windowMs: 10 * 60 * 1000, maxRequests: 60, prefix: 'pub' });
+const analyticsLimiter = createRateLimiter({ windowMs: 10 * 60 * 1000, maxRequests: 120, prefix: 'audit' });
 
 // 3. Health Check
 app.get('/api/health', (_req: Request, res: Response) => {
@@ -78,6 +80,12 @@ app.get(
 );
 
 // 6. Rotas Públicas do Cliente Final (Reserva e Desmarcação sem Login — Motor PLG)
+app.post(
+  '/api/publico/auditoria/acesso',
+  analyticsLimiter,
+  AuthMiddleware.authenticateOptional,
+  AuditoriaController.registrarAcesso
+);
 app.get('/api/whatsapp/webhook', AgendaController.verificarWebhookMeta);
 app.post('/api/whatsapp/webhook', AgendaController.receberWebhookMeta);
 app.get('/api/publico/agenda/:slug', publicLimiter, PublicoAgendamentoController.obterAgendaPublica);
@@ -155,6 +163,7 @@ app.post('/api/sync/push', ...propGuard, SyncController.push);
 // 9. Governança SaaS (Exclusivo Administrador)
 const adminGuard = [AuthMiddleware.authenticate, AuthMiddleware.requireRole('administrador')];
 app.get('/api/admin/metricas', ...adminGuard, AdminController.metricas);
+app.get('/api/admin/auditoria-acessos', ...adminGuard, AuditoriaController.obterAuditoriaAdmin);
 app.post('/api/admin/testar-email', ...adminGuard, AdminController.testarEmail);
 app.post('/api/admin/alterar-senha', ...adminGuard, AdminController.alterarSenhaAdmin);
 
