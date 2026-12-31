@@ -58,7 +58,8 @@ export class PagamentoController {
         return;
       }
 
-      const appUrl = (process.env.APP_URL || 'http://localhost:3400').replace(/\/+$/, '');
+      const appUrlRaw = (process.env.APP_URL || 'https://nessehorario.com.br').trim().replace(/\/+$/, '');
+      const appUrl = /^https?:\/\//i.test(appUrlRaw) ? appUrlRaw : `https://${appUrlRaw}`;
       const checkout = await StripeService.criarSessaoCheckout({
         idUsuario: req.user.id,
         emailUsuario: req.user.email,
@@ -78,12 +79,35 @@ export class PagamentoController {
         checkoutUrl: checkout.checkoutUrl,
         metodoPagamento: checkout.metodoPagamento
       });
-    } catch (err) {
+    } catch (err: any) {
       console.error('❌ Erro ao iniciar checkout Stripe:', err);
+      const tipo = String(err?.type || '');
+      const rawMsg = String(err?.message || '');
+      // Sanitiza eventual prefixo de chave sensível antes de exibir diagnóstico útil
+      const safeMsg = rawMsg
+        .replace(/(sk|rk|pk|whsec)_(live|test)_[a-zA-Z0-9*]+/g, '$1_$2_***')
+        .slice(0, 260);
+
+      let mensagemAmigavel =
+        'Não foi possível iniciar o pagamento. Verifique se as chaves do Stripe (e o método PIX) estão configurados no servidor.';
+
+      if (rawMsg.includes('STRIPE_SECRET_KEY não configurada')) {
+        mensagemAmigavel = 'Chave STRIPE_SECRET_KEY não está configurada no servidor.';
+      } else if (tipo === 'StripePermissionError' || /does not have the required permissions/i.test(rawMsg)) {
+        mensagemAmigavel = `Permissão insuficiente na chave restrita do Stripe: ${safeMsg}`;
+      } else if (tipo === 'StripeAuthenticationError' || /Invalid API Key/i.test(rawMsg)) {
+        mensagemAmigavel = 'Chave STRIPE_SECRET_KEY inválida ou revogada no Stripe.';
+      } else if (/payment_method_types.*pix|pix.*not activated|pix.*invalid/i.test(rawMsg)) {
+        mensagemAmigavel =
+          'O método PIX ainda não está ativado na conta Stripe (ative em Configurações → Pagamentos → Métodos de pagamento → PIX) ou tente com Cartão de Crédito.';
+      } else if (tipo === 'StripeInvalidRequestError' && safeMsg) {
+        mensagemAmigavel = `Stripe recusou a sessão de pagamento: ${safeMsg}`;
+      }
+
       res.status(500).json({
         sucesso: false,
-        mensagem:
-          'Não foi possível iniciar o pagamento. Verifique se as chaves do Stripe (e o método PIX) estão configurados no servidor.'
+        codigoErroStripe: err?.code || tipo || undefined,
+        mensagem: mensagemAmigavel
       });
     }
   }
