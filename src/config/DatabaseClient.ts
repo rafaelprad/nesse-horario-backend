@@ -18,6 +18,7 @@ import { UsuarioAssinaturaModel } from '../models/UsuarioAssinaturaModel';
 import { UsuarioVigenciaAssinaturaModel } from '../models/UsuarioVigenciaAssinaturaModel';
 import { SyncItemModel } from '../models/SyncItemModel';
 import { AuditoriaAcessoModel } from '../models/AuditoriaAcessoModel';
+import { AuditoriaExclusaoIpModel } from '../models/AuditoriaExclusaoIpModel';
 
 const isSslEnabled =
   process.env.DB_SSL === 'true' ||
@@ -43,7 +44,8 @@ const entities = [
   UsuarioAssinaturaModel,
   UsuarioVigenciaAssinaturaModel,
   SyncItemModel,
-  AuditoriaAcessoModel
+  AuditoriaAcessoModel,
+  AuditoriaExclusaoIpModel
 ];
 
 const dataSourceConfig = process.env.DATABASE_URL

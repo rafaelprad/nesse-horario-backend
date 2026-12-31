@@ -22,7 +22,42 @@ function extrairIp(req: AuthenticatedRequest): string {
   if (typeof forwarded === 'string' && forwarded.trim()) {
     return forwarded.split(',')[0].trim();
   }
-  return req.ip || req.socket.remoteAddress || 'unknown';
+  const raw = req.ip || req.socket.remoteAddress || 'unknown';
+  return raw.replace(/^::ffff:/, '');
+}
+
+function gerarSalt(): string {
+  return process.env.JWT_SECRET || 'nesse-horario-audit-salt';
+}
+
+function gerarHashIp(ip: string): string {
+  return crypto.createHash('sha256').update(`iponly:${ip.trim().toLowerCase()}:${gerarSalt()}`).digest('hex');
+}
+
+function gerarHashVisitantePorClientId(visitorClientId: string): string {
+  return crypto.createHash('sha256').update(`cid:${visitorClientId.trim()}:${gerarSalt()}`).digest('hex');
+}
+
+function mascararIp(ip: string): string {
+  const limpo = ip.trim();
+  if (limpo.includes('.')) {
+    const partes = limpo.split('.');
+    if (partes.length === 4) return `${partes[0]}.${partes[1]}.*.*`;
+  }
+  if (limpo.includes(':')) {
+    const partes = limpo.split(':').filter(Boolean);
+    if (partes.length >= 2) return `${partes[0]}:${partes[1]}:****`;
+  }
+  return limpo.slice(0, 24);
+}
+
+function ipEstaNaEnvExcluida(ip: string): boolean {
+  const lista = (process.env.AUDIT_IGNORED_IPS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (!lista.length) return false;
+  return lista.some((regra) => ip === regra || (regra.endsWith('.') && ip.startsWith(regra)));
 }
 
 function normalizarRota(rotaBruta: unknown): string {
@@ -31,7 +66,6 @@ function normalizarRota(rotaBruta: unknown): string {
   const semQuery = raw.split('?')[0].split('#')[0];
   const comBarra = semQuery.startsWith('/') ? semQuery : `/${semQuery}`;
   const semBarraFinal = comBarra.length > 1 ? comBarra.replace(/\/+$/, '') : comBarra;
-  // Anonimiza tokens individuais em rotas de confirmação/reserva para agrupar métricas
   if (/^\/confirmacao\/[^/]+\/[^/]+$/i.test(semBarraFinal)) {
     const partes = semBarraFinal.split('/');
     return `/confirmacao/${partes[2]}/:token`;
@@ -70,7 +104,6 @@ function detectarDispositivoENavegador(userAgent: string): {
   isBot: boolean;
 } {
   const ua = userAgent || '';
-  // Instagram e WhatsApp in-app browsers em celulares humanos contêm "Instagram" ou "Mobile" mas não são crawlers de preview
   const isInstagramApp = /Instagram/i.test(ua);
   const isFacebookApp = /FBAN|FBAV/i.test(ua);
   const isPreviewBot = !isInstagramApp && !isFacebookApp && BOT_REGEX.test(ua);
@@ -145,29 +178,35 @@ function classificarCanal(params: {
 export class AuditoriaController {
   /**
    * POST /api/publico/auditoria/acesso
-   * Registra um acesso anônimo LGPD-safe (sem IP puro e sem PII) para medição de tráfego e divulgação.
+   * Registra um acesso anônimo LGPD-safe e marca automaticamente tráfego interno (IP excluído ou administrador).
    */
   public static async registrarAcesso(req: AuthenticatedRequest, res: Response): Promise<void> {
     try {
       const body = req.body || {};
       const rota = normalizarRota(body.rota);
 
-      // Nunca infla métricas com visitas ao próprio painel administrativo
       if (rota.startsWith('/admin')) {
         res.status(200).json({ sucesso: true, ignorado: true });
         return;
       }
+
+      const ipReal = extrairIp(req);
+      const ipHash = ipReal && ipReal !== 'unknown' ? gerarHashIp(ipReal) : null;
+      const perfil = String(req.user?.perfil || '').toLowerCase().trim();
+      const ehAdmin = perfil === 'administrador' || perfil === 'admin';
+      const ipExcluido =
+        ehAdmin ||
+        (ipReal ? ipEstaNaEnvExcluida(ipReal) : false) ||
+        (ipHash ? await auditoriaRepo.ipEstaExcluido(ipHash) : false);
 
       const userAgent = String(req.headers['user-agent'] || '');
       const { dispositivo, navegador, isBot } = detectarDispositivoENavegador(userAgent);
 
       const visitorClientId = sanitizarTexto(body.visitanteId, 64);
       const sessaoId = sanitizarTexto(body.sessaoId, 64);
-      const salt = process.env.JWT_SECRET || 'nesse-horario-audit-salt';
-      const baseHash = visitorClientId
-        ? `cid:${visitorClientId}:${salt}`
-        : `ip:${extrairIp(req)}:${userAgent.slice(0, 120)}:${salt}`;
-      const visitanteHash = crypto.createHash('sha256').update(baseHash).digest('hex');
+      const visitanteHash = visitorClientId
+        ? gerarHashVisitantePorClientId(visitorClientId)
+        : crypto.createHash('sha256').update(`ip:${ipReal}:${userAgent.slice(0, 120)}:${gerarSalt()}`).digest('hex');
 
       const utmSource = sanitizarTexto(body.utmSource, 100);
       const utmMedium = sanitizarTexto(body.utmMedium, 100);
@@ -191,6 +230,7 @@ export class AuditoriaController {
 
       await auditoriaRepo.registrar({
         visitanteHash,
+        ipHash,
         sessaoId,
         idUsuario: req.user?.id || null,
         rota,
@@ -206,12 +246,12 @@ export class AuditoriaController {
         navegador,
         pais,
         cidade,
-        isBot
+        isBot,
+        isInterno: ipExcluido
       });
 
-      res.status(200).json({ sucesso: true });
+      res.status(200).json({ sucesso: true, interno: ipExcluido });
     } catch (err) {
-      // Falha silenciosa para nunca impactar a experiência de navegação do visitante
       console.warn('⚠️ Falha ao registrar auditoria de acesso:', (err as Error)?.message || err);
       res.status(200).json({ sucesso: false });
     }
@@ -219,7 +259,6 @@ export class AuditoriaController {
 
   /**
    * GET /api/admin/auditoria-acessos?dias=30
-   * Retorna resumo consolidado de audiência, canais, campanhas UTM e conversão (somente Administrador).
    */
   public static async obterAuditoriaAdmin(req: AuthenticatedRequest, res: Response): Promise<void> {
     try {
@@ -235,6 +274,94 @@ export class AuditoriaController {
         sucesso: false,
         mensagem: 'Não foi possível carregar a auditoria de acessos.'
       });
+    }
+  }
+
+  /**
+   * GET /api/admin/auditoria-exclusoes
+   * Retorna o IP atual detectado (mascarado) e a lista de IPs internos excluídos das métricas.
+   */
+  public static async listarExclusoesIp(req: AuthenticatedRequest, res: Response): Promise<void> {
+    try {
+      const ipAtual = extrairIp(req);
+      const ipAtualHash = ipAtual && ipAtual !== 'unknown' ? gerarHashIp(ipAtual) : null;
+      const [exclusoes, ipAtualJaExcluido] = await Promise.all([
+        auditoriaRepo.listarExclusoesIp(),
+        ipAtualHash ? auditoriaRepo.ipEstaExcluido(ipAtualHash) : Promise.resolve(false)
+      ]);
+
+      res.json({
+        sucesso: true,
+        ipAtualMascarado: ipAtual && ipAtual !== 'unknown' ? mascararIp(ipAtual) : null,
+        ipAtualJaExcluido: ipAtualJaExcluido || ipEstaNaEnvExcluida(ipAtual),
+        exclusoes
+      });
+    } catch (err) {
+      console.error('❌ Erro ao listar exclusões de IP:', err);
+      res.status(500).json({ sucesso: false, mensagem: 'Erro ao consultar IPs excluídos.' });
+    }
+  }
+
+  /**
+   * POST /api/admin/auditoria-exclusoes/ip
+   * Cadastra o IP atual (ou um IP informado manualmente) para ser ignorado nas métricas
+   * e oculta retroativamente os acessos já gravados desse IP e/ou navegador.
+   */
+  public static async adicionarExclusaoIp(req: AuthenticatedRequest, res: Response): Promise<void> {
+    try {
+      const ipInformado = sanitizarTexto(req.body?.ip, 64);
+      const ipAlvo = ipInformado || extrairIp(req);
+
+      if (!ipAlvo || ipAlvo === 'unknown') {
+        res.status(400).json({ sucesso: false, mensagem: 'Não foi possível identificar o endereço IP.' });
+        return;
+      }
+
+      const rotulo = sanitizarTexto(req.body?.rotulo, 120) || 'Minha estrutura / escritório';
+      const visitanteId = sanitizarTexto(req.body?.visitanteId, 64);
+      const ipHash = gerarHashIp(ipAlvo);
+      const ipMascarado = mascararIp(ipAlvo);
+      const visitanteHashRetroativo = visitanteId ? gerarHashVisitantePorClientId(visitanteId) : null;
+
+      const { id, acessosHistoricosOcultados } = await auditoriaRepo.adicionarExclusaoIp({
+        ipHash,
+        ipMascarado,
+        rotulo,
+        visitanteHashRetroativo
+      });
+
+      res.json({
+        sucesso: true,
+        id,
+        ipMascarado,
+        acessosHistoricosOcultados,
+        mensagem: `IP ${ipMascarado} adicionado à lista de exclusão! ${acessosHistoricosOcultados} acesso(s) anterior(es) da sua estrutura também foram ocultados das métricas.`
+      });
+    } catch (err) {
+      console.error('❌ Erro ao adicionar exclusão de IP:', err);
+      res.status(500).json({ sucesso: false, mensagem: 'Erro ao registrar exclusão de IP.' });
+    }
+  }
+
+  /**
+   * DELETE /api/admin/auditoria-exclusoes/:id
+   */
+  public static async removerExclusaoIp(req: AuthenticatedRequest, res: Response): Promise<void> {
+    try {
+      const id = String(req.params.id || '').trim();
+      if (!id) {
+        res.status(400).json({ sucesso: false, mensagem: 'ID inválido.' });
+        return;
+      }
+      const removido = await auditoriaRepo.removerExclusaoIp(id);
+      if (!removido) {
+        res.status(404).json({ sucesso: false, mensagem: 'Regra de exclusão não encontrada.' });
+        return;
+      }
+      res.json({ sucesso: true, mensagem: 'Exclusão de IP removida.' });
+    } catch (err) {
+      console.error('❌ Erro ao remover exclusão de IP:', err);
+      res.status(500).json({ sucesso: false, mensagem: 'Erro ao remover exclusão de IP.' });
     }
   }
 }

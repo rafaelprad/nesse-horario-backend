@@ -1,8 +1,10 @@
 import { AppDataSource, DatabaseClient } from '../config/DatabaseClient';
 import { AuditoriaAcessoModel } from '../models/AuditoriaAcessoModel';
+import { AuditoriaExclusaoIpModel } from '../models/AuditoriaExclusaoIpModel';
 
 export interface RegistroAcessoInput {
   visitanteHash: string;
+  ipHash?: string | null;
   sessaoId?: string | null;
   idUsuario?: string | null;
   rota: string;
@@ -19,6 +21,7 @@ export interface RegistroAcessoInput {
   pais?: string | null;
   cidade?: string | null;
   isBot: boolean;
+  isInterno?: boolean;
 }
 
 export interface ResumoAuditoriaAcesso {
@@ -35,6 +38,7 @@ export interface ResumoAuditoriaAcesso {
     novosCadastrosPeriodo: number;
     taxaConversaoCadastroPct: number;
     botsFiltradosPeriodo: number;
+    internosFiltradosPeriodo: number;
   };
   porDia: Array<{ data: string; acessos: number; visitantesUnicos: number }>;
   porCanal: Array<{ canal: string; acessos: number; visitantesUnicos: number }>;
@@ -66,9 +70,14 @@ export class AuditoriaAcessoRepository {
     return DatabaseClient.getRepository(AuditoriaAcessoModel);
   }
 
+  private exclusaoRepo() {
+    return DatabaseClient.getRepository(AuditoriaExclusaoIpModel);
+  }
+
   public async registrar(input: RegistroAcessoInput): Promise<void> {
     const registro = this.repo().create({
       visitanteHash: input.visitanteHash,
+      ipHash: input.ipHash || null,
       sessaoId: input.sessaoId || null,
       idUsuario: input.idUsuario || null,
       rota: input.rota,
@@ -84,9 +93,85 @@ export class AuditoriaAcessoRepository {
       navegador: input.navegador || null,
       pais: input.pais || null,
       cidade: input.cidade || null,
-      isBot: input.isBot
+      isBot: input.isBot,
+      isInterno: Boolean(input.isInterno)
     });
     await this.repo().save(registro);
+  }
+
+  public async ipEstaExcluido(ipHash: string): Promise<boolean> {
+    if (!ipHash) return false;
+    const count = await this.exclusaoRepo().count({ where: { ipHash } });
+    return count > 0;
+  }
+
+  public async listarExclusoesIp(): Promise<
+    Array<{ id: string; ipMascarado: string; rotulo: string; createdAt: string }>
+  > {
+    const itens = await this.exclusaoRepo().find({ order: { createdAt: 'DESC' } });
+    return itens.map((item) => ({
+      id: item.id,
+      ipMascarado: item.ipMascarado,
+      rotulo: item.rotulo,
+      createdAt: item.createdAt instanceof Date ? item.createdAt.toISOString() : String(item.createdAt)
+    }));
+  }
+
+  public async adicionarExclusaoIp(params: {
+    ipHash: string;
+    ipMascarado: string;
+    rotulo: string;
+    visitanteHashRetroativo?: string | null;
+  }): Promise<{ id: string; acessosHistoricosOcultados: number }> {
+    const existente = await this.exclusaoRepo().findOne({ where: { ipHash: params.ipHash } });
+    let idRegistro: string;
+
+    if (existente) {
+      existente.rotulo = params.rotulo || existente.rotulo;
+      existente.ipMascarado = params.ipMascarado || existente.ipMascarado;
+      await this.exclusaoRepo().save(existente);
+      idRegistro = existente.id;
+    } else {
+      const novo = this.exclusaoRepo().create({
+        ipHash: params.ipHash,
+        ipMascarado: params.ipMascarado,
+        rotulo: params.rotulo || 'Minha estrutura / escritório'
+      });
+      const salvo = await this.exclusaoRepo().save(novo);
+      idRegistro = salvo.id;
+    }
+
+    // Marca retroativamente acessos já registrados deste mesmo IP e/ou navegador como tráfego interno
+    let ocultados = 0;
+    const resIp = await AppDataSource.query(
+      `UPDATE auditoria_acesso SET is_interno = TRUE WHERE ip_hash = $1 AND is_interno = FALSE RETURNING id`,
+      [params.ipHash]
+    );
+    ocultados += Array.isArray(resIp) ? resIp.length : 0;
+
+    if (params.visitanteHashRetroativo) {
+      const resVis = await AppDataSource.query(
+        `UPDATE auditoria_acesso SET is_interno = TRUE WHERE visitante_hash = $1 AND is_interno = FALSE RETURNING id`,
+        [params.visitanteHashRetroativo]
+      );
+      ocultados += Array.isArray(resVis) ? resVis.length : 0;
+    }
+
+    return { id: idRegistro, acessosHistoricosOcultados: ocultados };
+  }
+
+  public async marcarVisitanteComoInterno(visitanteHash: string): Promise<number> {
+    if (!visitanteHash) return 0;
+    const res = await AppDataSource.query(
+      `UPDATE auditoria_acesso SET is_interno = TRUE WHERE visitante_hash = $1 AND is_interno = FALSE RETURNING id`,
+      [visitanteHash]
+    );
+    return Array.isArray(res) ? res.length : 0;
+  }
+
+  public async removerExclusaoIp(id: string): Promise<boolean> {
+    const res = await this.exclusaoRepo().delete({ id });
+    return Boolean(res.affected && res.affected > 0);
   }
 
   public async obterResumo(diasBruto = 30): Promise<ResumoAuditoriaAcesso> {
@@ -95,7 +180,7 @@ export class AuditoriaAcessoRepository {
     const [
       hojeRows,
       periodoRows,
-      botsRows,
+      filtradosRows,
       cadastrosRows,
       porDiaRows,
       porCanalRows,
@@ -104,7 +189,7 @@ export class AuditoriaAcessoRepository {
       porDispositivoRows,
       recentesRows
     ] = await Promise.all([
-      // 1. Acessos humanos de HOJE (fuso America/Sao_Paulo)
+      // 1. Acessos humanos externos de HOJE (fuso America/Sao_Paulo)
       AppDataSource.query(
         `
         SELECT
@@ -112,11 +197,12 @@ export class AuditoriaAcessoRepository {
           COUNT(DISTINCT visitante_hash)::int AS visitantes_unicos
         FROM auditoria_acesso
         WHERE is_bot = FALSE
+          AND is_interno = FALSE
           AND (created_at AT TIME ZONE 'America/Sao_Paulo')::date = (NOW() AT TIME ZONE 'America/Sao_Paulo')::date
         `
       ),
 
-      // 2. Consolidado do período selecionado (últimos N dias em fuso Brasil)
+      // 2. Consolidado do período selecionado (últimos N dias, somente visitantes reais externos)
       AppDataSource.query(
         `
         SELECT
@@ -128,18 +214,20 @@ export class AuditoriaAcessoRepository {
           COUNT(*) FILTER (WHERE rota LIKE '/agendar/%' OR slug_agenda IS NOT NULL)::int AS acessos_agendas
         FROM auditoria_acesso
         WHERE is_bot = FALSE
+          AND is_interno = FALSE
           AND created_at >= NOW() - ($1::int * INTERVAL '1 day')
         `,
         [dias]
       ),
 
-      // 3. Total de acessos de robôs filtrados no período
+      // 3. Total de acessos de robôs e da estrutura interna filtrados no período
       AppDataSource.query(
         `
-        SELECT COUNT(*)::int AS total_bots
+        SELECT
+          COUNT(*) FILTER (WHERE is_bot = TRUE)::int AS total_bots,
+          COUNT(*) FILTER (WHERE is_bot = FALSE AND is_interno = TRUE)::int AS total_internos
         FROM auditoria_acesso
-        WHERE is_bot = TRUE
-          AND created_at >= NOW() - ($1::int * INTERVAL '1 day')
+        WHERE created_at >= NOW() - ($1::int * INTERVAL '1 day')
         `,
         [dias]
       ),
@@ -171,6 +259,7 @@ export class AuditoriaAcessoRepository {
             COUNT(DISTINCT visitante_hash)::int AS visitantes_unicos
           FROM auditoria_acesso
           WHERE is_bot = FALSE
+            AND is_interno = FALSE
             AND (created_at AT TIME ZONE 'America/Sao_Paulo')::date >= ((NOW() AT TIME ZONE 'America/Sao_Paulo')::date - ($1::int - 1))
           GROUP BY 1
         )
@@ -194,6 +283,7 @@ export class AuditoriaAcessoRepository {
           COUNT(DISTINCT visitante_hash)::int AS visitantes_unicos
         FROM auditoria_acesso
         WHERE is_bot = FALSE
+          AND is_interno = FALSE
           AND created_at >= NOW() - ($1::int * INTERVAL '1 day')
         GROUP BY origem_canal
         ORDER BY visitantes_unicos DESC, acessos DESC
@@ -213,6 +303,7 @@ export class AuditoriaAcessoRepository {
           COUNT(DISTINCT visitante_hash)::int AS visitantes_unicos
         FROM auditoria_acesso
         WHERE is_bot = FALSE
+          AND is_interno = FALSE
           AND created_at >= NOW() - ($1::int * INTERVAL '1 day')
           AND (utm_source IS NOT NULL OR utm_campaign IS NOT NULL)
         GROUP BY 1, 2, 3
@@ -231,6 +322,7 @@ export class AuditoriaAcessoRepository {
           COUNT(DISTINCT visitante_hash)::int AS visitantes_unicos
         FROM auditoria_acesso
         WHERE is_bot = FALSE
+          AND is_interno = FALSE
           AND created_at >= NOW() - ($1::int * INTERVAL '1 day')
         GROUP BY rota
         ORDER BY acessos DESC
@@ -248,6 +340,7 @@ export class AuditoriaAcessoRepository {
           COUNT(DISTINCT visitante_hash)::int AS visitantes_unicos
         FROM auditoria_acesso
         WHERE is_bot = FALSE
+          AND is_interno = FALSE
           AND created_at >= NOW() - ($1::int * INTERVAL '1 day')
         GROUP BY dispositivo
         ORDER BY visitantes_unicos DESC
@@ -255,7 +348,7 @@ export class AuditoriaAcessoRepository {
         [dias]
       ),
 
-      // 10. Últimos 20 acessos humanos
+      // 10. Últimos 20 acessos humanos externos
       AppDataSource.query(
         `
         SELECT
@@ -271,6 +364,7 @@ export class AuditoriaAcessoRepository {
           cidade
         FROM auditoria_acesso
         WHERE is_bot = FALSE
+          AND is_interno = FALSE
         ORDER BY created_at DESC
         LIMIT 20
         `
@@ -279,7 +373,7 @@ export class AuditoriaAcessoRepository {
 
     const hoje = hojeRows[0] || {};
     const periodo = periodoRows[0] || {};
-    const bots = botsRows[0] || {};
+    const filtrados = filtradosRows[0] || {};
     const cadastros = cadastrosRows[0] || {};
 
     const visitantesUnicosPeriodo = Number(periodo.visitantes_unicos || 0);
@@ -302,7 +396,8 @@ export class AuditoriaAcessoRepository {
         acessosAgendasPublicasPeriodo: Number(periodo.acessos_agendas || 0),
         novosCadastrosPeriodo,
         taxaConversaoCadastroPct,
-        botsFiltradosPeriodo: Number(bots.total_bots || 0)
+        botsFiltradosPeriodo: Number(filtrados.total_bots || 0),
+        internosFiltradosPeriodo: Number(filtrados.total_internos || 0)
       },
       porDia: (porDiaRows || []).map((r: any) => ({
         data: String(r.data),

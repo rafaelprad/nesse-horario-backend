@@ -56,6 +56,12 @@ export class AuditoriaAcessoModel {
   @Column({ name: 'is_bot', type: 'boolean', default: false })
   isBot: boolean;
 
+  @Column({ name: 'ip_hash', type: 'varchar', length: 64, nullable: true })
+  ipHash: string | null;
+
+  @Column({ name: 'is_interno', type: 'boolean', default: false })
+  isInterno: boolean;
+
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;
 }

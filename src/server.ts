@@ -164,6 +164,9 @@ app.post('/api/sync/push', ...propGuard, SyncController.push);
 const adminGuard = [AuthMiddleware.authenticate, AuthMiddleware.requireRole('administrador')];
 app.get('/api/admin/metricas', ...adminGuard, AdminController.metricas);
 app.get('/api/admin/auditoria-acessos', ...adminGuard, AuditoriaController.obterAuditoriaAdmin);
+app.get('/api/admin/auditoria-exclusoes', ...adminGuard, AuditoriaController.listarExclusoesIp);
+app.post('/api/admin/auditoria-exclusoes/ip', ...adminGuard, AuditoriaController.adicionarExclusaoIp);
+app.delete('/api/admin/auditoria-exclusoes/:id', ...adminGuard, AuditoriaController.removerExclusaoIp);
 app.post('/api/admin/testar-email', ...adminGuard, AdminController.testarEmail);
 app.post('/api/admin/alterar-senha', ...adminGuard, AdminController.alterarSenhaAdmin);
 
