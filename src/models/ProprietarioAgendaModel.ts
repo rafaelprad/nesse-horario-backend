@@ -91,6 +91,12 @@ export class ProprietarioAgendaModel {
   @Column({ name: 'sobre_site', type: 'varchar', length: 255, nullable: true })
   sobreSite: string | null;
 
+  @Column({ name: 'banner_url', type: 'text', nullable: true })
+  bannerUrl: string | null;
+
+  @Column({ name: 'cor_primaria', type: 'varchar', length: 16, nullable: true })
+  corPrimaria: string | null;
+
   @Column({ name: 'link_reuniao_padrao', type: 'varchar', length: 500, nullable: true })
   linkReuniaoPadrao: string | null;
 

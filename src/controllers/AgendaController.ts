@@ -148,8 +148,15 @@ export class AgendaController {
       }
 
       const servico = idServico ? await dominioRepo.buscarServicoPorId(String(idServico), prop.id) : null;
-      const profissional = idProfissional
-        ? await dominioRepo.buscarProfissionalPorId(String(idProfissional), prop.id)
+      const idProfInferido =
+        !idProfissional &&
+        servico &&
+        Array.isArray(servico.idsProfissionais) &&
+        servico.idsProfissionais.length === 1
+          ? servico.idsProfissionais[0]
+          : idProfissional;
+      const profissional = idProfInferido
+        ? await dominioRepo.buscarProfissionalPorId(String(idProfInferido), prop.id)
         : await dominioRepo.buscarOuGarantirProfissionalPadrao(
             prop.id,
             prop.nomeNegocio,

@@ -144,3 +144,62 @@ export function verificarSlotNaJanelaServico(
 
   return { permitido: true };
 }
+
+export function normalizarIdsProfissionais(raw: unknown, idsPermitidos?: Set<string>): string[] {
+  if (!Array.isArray(raw)) return [];
+  const vistos = new Set<string>();
+  const resultado: string[] = [];
+  for (const item of raw) {
+    const id = String(item || '').trim();
+    if (!id || vistos.has(id)) continue;
+    if (idsPermitidos && !idsPermitidos.has(id)) continue;
+    vistos.add(id);
+    resultado.push(id);
+  }
+  return resultado;
+}
+
+export function servicoAtendeProfissional(
+  servico: Pick<ServicoModel, 'idsProfissionais'>,
+  idProfissional?: string | null
+): boolean {
+  if (!idProfissional) return true;
+  const lista = Array.isArray(servico.idsProfissionais) ? servico.idsProfissionais : [];
+  if (lista.length === 0) return true;
+  return lista.includes(idProfissional);
+}
+
+const BANNER_DATA_URL_REGEX = /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i;
+const BANNER_HTTP_URL_REGEX = /^https?:\/\/[^\s"'<>]+$/i;
+const MAX_BANNER_LENGTH = 900_000;
+
+export function validarBannerUrl(
+  raw: unknown
+): { ok: true; valor: string | null } | { ok: false; mensagem: string } {
+  if (raw === null || raw === undefined || String(raw).trim() === '') {
+    return { ok: true, valor: null };
+  }
+  const str = String(raw).trim();
+  if (str.length > MAX_BANNER_LENGTH) {
+    return {
+      ok: false,
+      mensagem: 'A imagem do banner ficou muito grande. Tente uma imagem menor (até 650 KB após otimização).'
+    };
+  }
+  if (BANNER_DATA_URL_REGEX.test(str)) {
+    return { ok: true, valor: str };
+  }
+  if (str.length <= 1000 && BANNER_HTTP_URL_REGEX.test(str)) {
+    return { ok: true, valor: str };
+  }
+  return {
+    ok: false,
+    mensagem: 'Formato de banner inválido. Carregue uma imagem PNG, JPG ou WebP ou informe uma URL https:// válida.'
+  };
+}
+
+export function validarCorHexOpcional(raw: unknown): string | null {
+  if (raw === null || raw === undefined || String(raw).trim() === '') return null;
+  const str = String(raw).trim();
+  return /^#[0-9a-fA-F]{6}$/.test(str) ? str : null;
+}

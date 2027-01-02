@@ -4,7 +4,12 @@ import { AuthenticatedRequest } from '../middlewares/AuthMiddleware';
 import { AssinaturaMiddleware } from '../middlewares/AssinaturaMiddleware';
 import { ProprietarioAgendaRepository } from '../repositories/ProprietarioAgendaRepository';
 import { AgendaDominioRepository } from '../repositories/AgendaDominioRepository';
-import { validarENormalizarJanelaServico } from '../services/ServicoJanelaHelper';
+import {
+  normalizarIdsProfissionais,
+  validarBannerUrl,
+  validarCorHexOpcional,
+  validarENormalizarJanelaServico
+} from '../services/ServicoJanelaHelper';
 
 const proprietarioRepo = new ProprietarioAgendaRepository();
 const dominioRepo = new AgendaDominioRepository();
@@ -60,6 +65,8 @@ export class ProprietarioController {
         sobreFotoUrl,
         sobreInstagram,
         sobreSite,
+        bannerUrl,
+        corPrimaria,
         linkReuniaoPadrao,
         tipoComunicadorPadrao,
         whatsappModoEnvio,
@@ -82,6 +89,19 @@ export class ProprietarioController {
         }
         slugValidado = slugNorm;
       }
+
+      let bannerUrlFinal = prop.bannerUrl;
+      if (bannerUrl !== undefined) {
+        const validBanner = validarBannerUrl(bannerUrl);
+        if (!validBanner.ok) {
+          res.status(400).json({ sucesso: false, mensagem: validBanner.mensagem });
+          return;
+        }
+        bannerUrlFinal = validBanner.valor;
+      }
+
+      const corPrimariaFinal =
+        corPrimaria !== undefined ? validarCorHexOpcional(corPrimaria) : prop.corPrimaria;
 
       const icalAtivoFinal =
         calendarioIcalAtivo !== undefined ? Boolean(calendarioIcalAtivo) : prop.calendarioIcalAtivo;
@@ -142,6 +162,8 @@ export class ProprietarioController {
         sobreInstagram:
           sobreInstagram !== undefined ? (sobreInstagram ? String(sobreInstagram).trim() : null) : prop.sobreInstagram,
         sobreSite: sobreSite !== undefined ? (sobreSite ? String(sobreSite).trim() : null) : prop.sobreSite,
+        bannerUrl: bannerUrlFinal,
+        corPrimaria: corPrimariaFinal,
         linkReuniaoPadrao:
           linkReuniaoPadrao !== undefined
             ? linkReuniaoPadrao
@@ -253,7 +275,8 @@ export class ProprietarioController {
         janelaRestritaAtiva = false,
         janelaDiasSemana = [],
         janelaHoraInicio = null,
-        janelaHoraFim = null
+        janelaHoraFim = null,
+        idsProfissionais = []
       } = req.body || {};
       if (!nome || !String(nome).trim()) {
         res.status(400).json({ sucesso: false, mensagem: 'Nome do serviço é obrigatório.' });
@@ -275,6 +298,10 @@ export class ProprietarioController {
       }
       const formatoNorm: 'presencial' | 'online' | 'ambos' =
         formatoPadrao === 'online' || formatoPadrao === 'ambos' ? formatoPadrao : 'presencial';
+      const profsExistentes = await dominioRepo.listarProfissionais(prop.id, false);
+      const idsProfsPermitidos = new Set(profsExistentes.map((p) => p.id));
+      const idsProfissionaisNorm = normalizarIdsProfissionais(idsProfissionais, idsProfsPermitidos);
+
       const servico = await dominioRepo.salvarServico({
         idProprietario: prop.id,
         nome: String(nome).trim(),
@@ -288,6 +315,7 @@ export class ProprietarioController {
         janelaDiasSemana: validacaoJanela.dados.janelaDiasSemana,
         janelaHoraInicio: validacaoJanela.dados.janelaHoraInicio,
         janelaHoraFim: validacaoJanela.dados.janelaHoraFim,
+        idsProfissionais: idsProfissionaisNorm,
         ativo: true
       });
       res.status(201).json({ sucesso: true, servico });
@@ -369,6 +397,13 @@ export class ProprietarioController {
         patchJanela = validacaoJanela.dados;
       }
 
+      let idsProfissionaisPatch: string[] | undefined;
+      if (req.body.idsProfissionais !== undefined) {
+        const profsExistentes = await dominioRepo.listarProfissionais(prop.id, false);
+        const idsProfsPermitidos = new Set(profsExistentes.map((p) => p.id));
+        idsProfissionaisPatch = normalizarIdsProfissionais(req.body.idsProfissionais, idsProfsPermitidos);
+      }
+
       const atualizado = await dominioRepo.atualizarServico(id, prop.id, {
         ...(req.body.nome !== undefined ? { nome: String(req.body.nome).trim() } : {}),
         ...(req.body.descricao !== undefined
@@ -385,6 +420,7 @@ export class ProprietarioController {
         ...(req.body.exibirNoPublico !== undefined
           ? { exibirNoPublico: Boolean(req.body.exibirNoPublico) }
           : {}),
+        ...(idsProfissionaisPatch !== undefined ? { idsProfissionais: idsProfissionaisPatch } : {}),
         ...patchJanela,
         ...(req.body.ativo !== undefined ? { ativo: Boolean(req.body.ativo) } : {})
       });

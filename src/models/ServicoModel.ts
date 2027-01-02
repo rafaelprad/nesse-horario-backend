@@ -47,6 +47,9 @@ export class ServicoModel {
   @Column({ name: 'janela_hora_fim', type: 'varchar', length: 5, nullable: true })
   janelaHoraFim: string | null;
 
+  @Column({ name: 'ids_profissionais', type: 'jsonb', default: () => "'[]'::jsonb" })
+  idsProfissionais: string[];
+
   @Column({ type: 'boolean', default: true })
   ativo: boolean;
 

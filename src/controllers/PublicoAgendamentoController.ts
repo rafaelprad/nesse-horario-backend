@@ -8,6 +8,7 @@ import { IcalService } from '../services/IcalService';
 import {
   horaParaMinutos,
   normalizarDiasSemanaServico,
+  servicoAtendeProfissional,
   verificarSlotNaJanelaServico
 } from '../services/ServicoJanelaHelper';
 
@@ -51,7 +52,7 @@ export class PublicoAgendamentoController {
       const servicosAtivos = await dominioRepo.listarServicos(prop.id, true);
       const exibirServicosPublico = Boolean(prop.exibirServicosNoPublico);
       const exibirValoresPublico = exibirServicosPublico && Boolean(prop.exibirValoresServicosNoPublico);
-      const servicosAutorizados = exibirServicosPublico
+      const servicosPublicosTodos = exibirServicosPublico
         ? servicosAtivos.filter((s) => s.exibirNoPublico !== false)
         : [];
 
@@ -60,6 +61,10 @@ export class PublicoAgendamentoController {
         typeof req.query.idProfissional === 'string' && req.query.idProfissional.trim()
           ? req.query.idProfissional.trim()
           : profissionais[0]?.id;
+
+      const servicosAutorizados = servicosPublicosTodos.filter((s) =>
+        servicoAtendeProfissional(s, idProfissionalSelecionado)
+      );
 
       const idServicoSelecionado =
         typeof req.query.idServico === 'string' && req.query.idServico.trim()
@@ -150,7 +155,8 @@ export class PublicoAgendamentoController {
         janelaRestritaAtiva: Boolean(s.janelaRestritaAtiva),
         janelaDiasSemana: normalizarDiasSemanaServico(s.janelaDiasSemana),
         janelaHoraInicio: s.janelaHoraInicio || null,
-        janelaHoraFim: s.janelaHoraFim || null
+        janelaHoraFim: s.janelaHoraFim || null,
+        idsProfissionais: Array.isArray(s.idsProfissionais) ? s.idsProfissionais : []
       }));
 
       res.json({
@@ -161,6 +167,8 @@ export class PublicoAgendamentoController {
           categoria: prop.categoria,
           slugPublico: prop.slugPublico,
           endereco: prop.endereco,
+          bannerUrl: prop.bannerUrl || null,
+          corPrimaria: prop.corPrimaria || null,
           antecedenciaCancelamentoHoras: prop.antecedenciaCancelamentoHoras,
           duracaoPadraoMin: prop.duracaoPadraoMin,
           exibirServicosNoPublico: exibirServicosPublico,
@@ -184,7 +192,8 @@ export class PublicoAgendamentoController {
           id: p.id,
           nome: p.nome,
           especialidade: p.especialidade,
-          corHex: p.corHex
+          corHex: p.corHex,
+          qtdServicos: servicosPublicosTodos.filter((s) => servicoAtendeProfissional(s, p.id)).length
         })),
         idProfissionalSelecionado: idProfissionalSelecionado || null,
         data: dataStr,
@@ -261,6 +270,14 @@ export class PublicoAgendamentoController {
             prop.whatsapp
           );
       const idProfissionalFinal = profissional?.id || null;
+      if (servico && idProfissionalFinal && !servicoAtendeProfissional(servico, idProfissionalFinal)) {
+        res.status(400).json({
+          sucesso: false,
+          mensagem: 'O serviço selecionado não é realizado pelo profissional escolhido.'
+        });
+        return;
+      }
+
       const duracao = servico?.duracaoMin || prop.duracaoPadraoMin || 60;
       const inicioDate = new Date(`${data}T${horario}:00-03:00`);
       const fimDate = new Date(inicioDate.getTime() + duracao * 60 * 1000);
@@ -417,6 +434,8 @@ export class PublicoAgendamentoController {
           categoria: prop?.categoria || null,
           slugPublico: prop?.slugPublico || null,
           endereco: prop?.endereco || null,
+          bannerUrl: prop?.bannerUrl || null,
+          corPrimaria: prop?.corPrimaria || null,
           sobre: prop
             ? {
                 titulo: prop.sobreTitulo,
@@ -614,7 +633,12 @@ export class PublicoAgendamentoController {
       let idServicoAutorizado: string | null = null;
       if (idServico && prop.exibirServicosNoPublico) {
         const srv = await dominioRepo.buscarServicoPorId(String(idServico), prop.id);
-        if (srv && srv.ativo && srv.exibirNoPublico !== false) {
+        if (
+          srv &&
+          srv.ativo &&
+          srv.exibirNoPublico !== false &&
+          servicoAtendeProfissional(srv, prof?.id)
+        ) {
           idServicoAutorizado = srv.id;
         }
       }
