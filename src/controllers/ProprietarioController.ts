@@ -19,6 +19,15 @@ async function resolverProprietario(req: AuthenticatedRequest) {
   return proprietarioRepo.buscarPorUsuarioId(req.user.id);
 }
 
+function limparTextoOpcional(valor: unknown): string | null {
+  if (valor === null || valor === undefined) return null;
+  const limpo = String(valor).trim();
+  if (!limpo || limpo.toLowerCase() === 'null' || limpo.toLowerCase() === 'undefined') {
+    return null;
+  }
+  return limpo;
+}
+
 export class ProprietarioController {
   public static async obterConfiguracao(req: AuthenticatedRequest, res: Response): Promise<void> {
     try {
@@ -112,12 +121,15 @@ export class ProprietarioController {
 
       const atualizado = await proprietarioRepo.atualizar(prop.id, {
         tipoPessoa: tipoPessoa === 'PJ' ? 'PJ' : tipoPessoa === 'PF' ? 'PF' : prop.tipoPessoa,
-        documento: documento !== undefined ? String(documento).replace(/\D/g, '') : prop.documento,
+        documento:
+          documento !== undefined
+            ? (limparTextoOpcional(documento)?.replace(/\D/g, '') || null)
+            : prop.documento,
         nomeNegocio: nomeNegocio ? String(nomeNegocio).trim() : prop.nomeNegocio,
-        categoria: categoria !== undefined ? String(categoria).trim() : prop.categoria,
+        categoria: categoria !== undefined ? limparTextoOpcional(categoria) : prop.categoria,
         slugPublico: slugValidado,
         whatsapp: whatsapp ? String(whatsapp).replace(/\D/g, '') : prop.whatsapp,
-        endereco: endereco !== undefined ? String(endereco).trim() : prop.endereco,
+        endereco: endereco !== undefined ? limparTextoOpcional(endereco) : prop.endereco,
         duracaoPadraoMin:
           duracaoPadraoMin !== undefined
             ? Math.max(5, Math.min(480, Number(duracaoPadraoMin) || prop.duracaoPadraoMin || 30))
@@ -149,32 +161,23 @@ export class ProprietarioController {
           exibirValoresServicosNoPublico !== undefined
             ? Boolean(exibirValoresServicosNoPublico)
             : prop.exibirValoresServicosNoPublico,
-        sobreTitulo: sobreTitulo !== undefined ? (sobreTitulo ? String(sobreTitulo).trim() : null) : prop.sobreTitulo,
-        sobreBio: sobreBio !== undefined ? (sobreBio ? String(sobreBio).trim() : null) : prop.sobreBio,
+        sobreTitulo: sobreTitulo !== undefined ? limparTextoOpcional(sobreTitulo) : prop.sobreTitulo,
+        sobreBio: sobreBio !== undefined ? limparTextoOpcional(sobreBio) : prop.sobreBio,
         sobreEspecialidades:
           sobreEspecialidades !== undefined
-            ? sobreEspecialidades
-              ? String(sobreEspecialidades).trim()
-              : null
+            ? limparTextoOpcional(sobreEspecialidades)
             : prop.sobreEspecialidades,
-        sobreFotoUrl:
-          sobreFotoUrl !== undefined ? (sobreFotoUrl ? String(sobreFotoUrl).trim() : null) : prop.sobreFotoUrl,
+        sobreFotoUrl: sobreFotoUrl !== undefined ? limparTextoOpcional(sobreFotoUrl) : prop.sobreFotoUrl,
         sobreInstagram:
-          sobreInstagram !== undefined ? (sobreInstagram ? String(sobreInstagram).trim() : null) : prop.sobreInstagram,
-        sobreSite: sobreSite !== undefined ? (sobreSite ? String(sobreSite).trim() : null) : prop.sobreSite,
+          sobreInstagram !== undefined ? limparTextoOpcional(sobreInstagram) : prop.sobreInstagram,
+        sobreSite: sobreSite !== undefined ? limparTextoOpcional(sobreSite) : prop.sobreSite,
         bannerUrl: bannerUrlFinal,
         corPrimaria: corPrimariaFinal,
         linkReuniaoPadrao:
-          linkReuniaoPadrao !== undefined
-            ? linkReuniaoPadrao
-              ? String(linkReuniaoPadrao).trim()
-              : null
-            : prop.linkReuniaoPadrao,
+          linkReuniaoPadrao !== undefined ? limparTextoOpcional(linkReuniaoPadrao) : prop.linkReuniaoPadrao,
         tipoComunicadorPadrao:
           tipoComunicadorPadrao !== undefined
-            ? tipoComunicadorPadrao
-              ? String(tipoComunicadorPadrao).trim()
-              : null
+            ? limparTextoOpcional(tipoComunicadorPadrao)
             : prop.tipoComunicadorPadrao,
         whatsappModoEnvio:
           whatsappModoEnvio === 'oficial_meta' || whatsappModoEnvio === 'manual'

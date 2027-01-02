@@ -18,6 +18,15 @@ const usuarioRepo = new UsuarioRepository();
 
 const DIAS_SEMANA = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sab'];
 
+function sanitizarTextoPublico(valor?: string | null): string | null {
+  if (!valor) return null;
+  const limpo = String(valor).trim();
+  if (!limpo || limpo.toLowerCase() === 'null' || limpo.toLowerCase() === 'undefined') {
+    return null;
+  }
+  return limpo;
+}
+
 export class PublicoAgendamentoController {
   public static async obterAgendaPublica(req: Request, res: Response): Promise<void> {
     try {
@@ -164,9 +173,9 @@ export class PublicoAgendamentoController {
         agenda: {
           nomeNegocio: prop.nomeNegocio,
           tipoPessoa: prop.tipoPessoa,
-          categoria: prop.categoria,
+          categoria: sanitizarTextoPublico(prop.categoria),
           slugPublico: prop.slugPublico,
-          endereco: prop.endereco,
+          endereco: sanitizarTextoPublico(prop.endereco),
           bannerUrl: prop.bannerUrl || null,
           corPrimaria: prop.corPrimaria || null,
           antecedenciaCancelamentoHoras: prop.antecedenciaCancelamentoHoras,
@@ -431,9 +440,9 @@ export class PublicoAgendamentoController {
             : null,
           nomeNegocio: prop?.nomeNegocio || 'Agenda',
           tipoPessoa: prop?.tipoPessoa || 'PF',
-          categoria: prop?.categoria || null,
+          categoria: sanitizarTextoPublico(prop?.categoria),
           slugPublico: prop?.slugPublico || null,
-          endereco: prop?.endereco || null,
+          endereco: sanitizarTextoPublico(prop?.endereco),
           bannerUrl: prop?.bannerUrl || null,
           corPrimaria: prop?.corPrimaria || null,
           sobre: prop
