@@ -67,6 +67,12 @@ export class ProprietarioAgendaModel {
   @Column({ name: 'permitir_agendamento_publico', type: 'boolean', default: true })
   permitirAgendamentoPublico: boolean;
 
+  @Column({ name: 'exibir_servicos_no_publico', type: 'boolean', default: false })
+  exibirServicosNoPublico: boolean;
+
+  @Column({ name: 'exibir_valores_servicos_no_publico', type: 'boolean', default: false })
+  exibirValoresServicosNoPublico: boolean;
+
   @Column({ name: 'sobre_titulo', type: 'varchar', length: 180, nullable: true })
   sobreTitulo: string | null;
 

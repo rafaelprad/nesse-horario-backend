@@ -4,6 +4,7 @@ import { AuthenticatedRequest } from '../middlewares/AuthMiddleware';
 import { AssinaturaMiddleware } from '../middlewares/AssinaturaMiddleware';
 import { ProprietarioAgendaRepository } from '../repositories/ProprietarioAgendaRepository';
 import { AgendaDominioRepository } from '../repositories/AgendaDominioRepository';
+import { validarENormalizarJanelaServico } from '../services/ServicoJanelaHelper';
 
 const proprietarioRepo = new ProprietarioAgendaRepository();
 const dominioRepo = new AgendaDominioRepository();
@@ -51,6 +52,8 @@ export class ProprietarioController {
         horarioFuncionamento,
         mensagemPersonalizada,
         permitirAgendamentoPublico,
+        exibirServicosNoPublico,
+        exibirValoresServicosNoPublico,
         sobreTitulo,
         sobreBio,
         sobreEspecialidades,
@@ -118,6 +121,14 @@ export class ProprietarioController {
           permitirAgendamentoPublico !== undefined
             ? Boolean(permitirAgendamentoPublico)
             : prop.permitirAgendamentoPublico,
+        exibirServicosNoPublico:
+          exibirServicosNoPublico !== undefined
+            ? Boolean(exibirServicosNoPublico)
+            : prop.exibirServicosNoPublico,
+        exibirValoresServicosNoPublico:
+          exibirValoresServicosNoPublico !== undefined
+            ? Boolean(exibirValoresServicosNoPublico)
+            : prop.exibirValoresServicosNoPublico,
         sobreTitulo: sobreTitulo !== undefined ? (sobreTitulo ? String(sobreTitulo).trim() : null) : prop.sobreTitulo,
         sobreBio: sobreBio !== undefined ? (sobreBio ? String(sobreBio).trim() : null) : prop.sobreBio,
         sobreEspecialidades:
@@ -237,10 +248,29 @@ export class ProprietarioController {
         duracaoMin = 60,
         valorIndividual = 0,
         corHex = '#0F766E',
-        formatoPadrao = 'presencial'
+        formatoPadrao = 'presencial',
+        exibirNoPublico = true,
+        janelaRestritaAtiva = false,
+        janelaDiasSemana = [],
+        janelaHoraInicio = null,
+        janelaHoraFim = null
       } = req.body || {};
       if (!nome || !String(nome).trim()) {
         res.status(400).json({ sucesso: false, mensagem: 'Nome do serviço é obrigatório.' });
+        return;
+      }
+      const duracaoNorm = Math.max(5, Math.min(480, Number(duracaoMin) || 60));
+      const valorNum = Number(valorIndividual ?? 0);
+      if (isNaN(valorNum) || valorNum < 0) {
+        res.status(400).json({ sucesso: false, mensagem: 'Informe um valor de serviço válido (>= 0).' });
+        return;
+      }
+      const validacaoJanela = validarENormalizarJanelaServico(
+        { janelaRestritaAtiva, janelaDiasSemana, janelaHoraInicio, janelaHoraFim },
+        duracaoNorm
+      );
+      if (!validacaoJanela.ok) {
+        res.status(400).json({ sucesso: false, mensagem: validacaoJanela.mensagem });
         return;
       }
       const formatoNorm: 'presencial' | 'online' | 'ambos' =
@@ -249,10 +279,15 @@ export class ProprietarioController {
         idProprietario: prop.id,
         nome: String(nome).trim(),
         descricao: descricao ? String(descricao).trim() : null,
-        duracaoMin: Math.max(10, Number(duracaoMin) || 60),
-        valorIndividual: Number(valorIndividual || 0).toFixed(2),
-        corHex: String(corHex || '#0F766E'),
+        duracaoMin: duracaoNorm,
+        valorIndividual: valorNum.toFixed(2),
+        corHex: String(corHex || '#0F766E').trim(),
         formatoPadrao: formatoNorm,
+        exibirNoPublico: Boolean(exibirNoPublico),
+        janelaRestritaAtiva: validacaoJanela.dados.janelaRestritaAtiva,
+        janelaDiasSemana: validacaoJanela.dados.janelaDiasSemana,
+        janelaHoraInicio: validacaoJanela.dados.janelaHoraInicio,
+        janelaHoraFim: validacaoJanela.dados.janelaHoraFim,
         ativo: true
       });
       res.status(201).json({ sucesso: true, servico });
@@ -270,19 +305,87 @@ export class ProprietarioController {
         return;
       }
       const { id } = req.params;
+      const existente = await dominioRepo.buscarServicoPorId(id, prop.id);
+      if (!existente) {
+        res.status(404).json({ sucesso: false, mensagem: 'Serviço não encontrado.' });
+        return;
+      }
+
+      const duracaoFinal =
+        req.body.duracaoMin !== undefined
+          ? Math.max(5, Math.min(480, Number(req.body.duracaoMin) || existente.duracaoMin))
+          : existente.duracaoMin;
+
+      let valorFinalFmt: string | undefined;
+      if (req.body.valorIndividual !== undefined) {
+        const valorNum = Number(req.body.valorIndividual);
+        if (isNaN(valorNum) || valorNum < 0) {
+          res.status(400).json({ sucesso: false, mensagem: 'Informe um valor de serviço válido (>= 0).' });
+          return;
+        }
+        valorFinalFmt = valorNum.toFixed(2);
+      }
+
+      const alterouJanelaOuDuracao =
+        req.body.janelaRestritaAtiva !== undefined ||
+        req.body.janelaDiasSemana !== undefined ||
+        req.body.janelaHoraInicio !== undefined ||
+        req.body.janelaHoraFim !== undefined ||
+        req.body.duracaoMin !== undefined;
+
+      let patchJanela: Partial<{
+        janelaRestritaAtiva: boolean;
+        janelaDiasSemana: string[];
+        janelaHoraInicio: string | null;
+        janelaHoraFim: string | null;
+      }> = {};
+
+      if (alterouJanelaOuDuracao) {
+        const validacaoJanela = validarENormalizarJanelaServico(
+          {
+            janelaRestritaAtiva:
+              req.body.janelaRestritaAtiva !== undefined
+                ? Boolean(req.body.janelaRestritaAtiva)
+                : existente.janelaRestritaAtiva,
+            janelaDiasSemana:
+              req.body.janelaDiasSemana !== undefined
+                ? req.body.janelaDiasSemana
+                : existente.janelaDiasSemana,
+            janelaHoraInicio:
+              req.body.janelaHoraInicio !== undefined
+                ? req.body.janelaHoraInicio
+                : existente.janelaHoraInicio,
+            janelaHoraFim:
+              req.body.janelaHoraFim !== undefined
+                ? req.body.janelaHoraFim
+                : existente.janelaHoraFim
+          },
+          duracaoFinal
+        );
+        if (!validacaoJanela.ok) {
+          res.status(400).json({ sucesso: false, mensagem: validacaoJanela.mensagem });
+          return;
+        }
+        patchJanela = validacaoJanela.dados;
+      }
+
       const atualizado = await dominioRepo.atualizarServico(id, prop.id, {
         ...(req.body.nome !== undefined ? { nome: String(req.body.nome).trim() } : {}),
-        ...(req.body.descricao !== undefined ? { descricao: req.body.descricao } : {}),
-        ...(req.body.duracaoMin !== undefined ? { duracaoMin: Number(req.body.duracaoMin) } : {}),
-        ...(req.body.valorIndividual !== undefined
-          ? { valorIndividual: Math.max(0, Number(req.body.valorIndividual) || 0).toFixed(2) }
+        ...(req.body.descricao !== undefined
+          ? { descricao: req.body.descricao ? String(req.body.descricao).trim() : null }
           : {}),
+        ...(req.body.duracaoMin !== undefined ? { duracaoMin: duracaoFinal } : {}),
+        ...(valorFinalFmt !== undefined ? { valorIndividual: valorFinalFmt } : {}),
         ...(req.body.formatoPadrao === 'online' ||
         req.body.formatoPadrao === 'ambos' ||
         req.body.formatoPadrao === 'presencial'
           ? { formatoPadrao: req.body.formatoPadrao }
           : {}),
-        ...(req.body.corHex !== undefined ? { corHex: String(req.body.corHex) } : {}),
+        ...(req.body.corHex !== undefined ? { corHex: String(req.body.corHex).trim() } : {}),
+        ...(req.body.exibirNoPublico !== undefined
+          ? { exibirNoPublico: Boolean(req.body.exibirNoPublico) }
+          : {}),
+        ...patchJanela,
         ...(req.body.ativo !== undefined ? { ativo: Boolean(req.body.ativo) } : {})
       });
       if (!atualizado) {

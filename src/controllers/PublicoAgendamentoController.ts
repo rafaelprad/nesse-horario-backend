@@ -5,6 +5,11 @@ import { UsuarioRepository } from '../repositories/UsuarioRepository';
 import { AssinaturaMiddleware } from '../middlewares/AssinaturaMiddleware';
 import { TurnstileService } from '../services/TurnstileService';
 import { IcalService } from '../services/IcalService';
+import {
+  horaParaMinutos,
+  normalizarDiasSemanaServico,
+  verificarSlotNaJanelaServico
+} from '../services/ServicoJanelaHelper';
 
 const proprietarioRepo = new ProprietarioAgendaRepository();
 const dominioRepo = new AgendaDominioRepository();
@@ -43,7 +48,13 @@ export class PublicoAgendamentoController {
         return;
       }
 
-      const servicos = await dominioRepo.listarServicos(prop.id, true);
+      const servicosAtivos = await dominioRepo.listarServicos(prop.id, true);
+      const exibirServicosPublico = Boolean(prop.exibirServicosNoPublico);
+      const exibirValoresPublico = exibirServicosPublico && Boolean(prop.exibirValoresServicosNoPublico);
+      const servicosAutorizados = exibirServicosPublico
+        ? servicosAtivos.filter((s) => s.exibirNoPublico !== false)
+        : [];
+
       const profissionais = await dominioRepo.listarProfissionais(prop.id, true);
       const idProfissionalSelecionado =
         typeof req.query.idProfissional === 'string' && req.query.idProfissional.trim()
@@ -55,7 +66,7 @@ export class PublicoAgendamentoController {
           ? req.query.idServico.trim()
           : undefined;
       const servicoSelecionado = idServicoSelecionado
-        ? servicos.find((s) => s.id === idServicoSelecionado)
+        ? servicosAutorizados.find((s) => s.id === idServicoSelecionado)
         : undefined;
 
       // Calcula slots livres para a data, profissional e duração mínima/serviço solicitados
@@ -64,7 +75,15 @@ export class PublicoAgendamentoController {
       const configDia = prop.horarioFuncionamento?.[diaKey];
       const horariosDisponiveis: string[] = [];
 
-      if (configDia?.ativo) {
+      const diasPermitidosServico = servicoSelecionado?.janelaRestritaAtiva
+        ? normalizarDiasSemanaServico(servicoSelecionado.janelaDiasSemana)
+        : [];
+      const diaPermitidoParaServico =
+        !servicoSelecionado?.janelaRestritaAtiva ||
+        diasPermitidosServico.length === 0 ||
+        diasPermitidosServico.includes(diaKey);
+
+      if (configDia?.ativo && diaPermitidoParaServico) {
         const [iniH, iniM] = configDia.inicio.split(':').map(Number);
         const [fimH, fimM] = configDia.fim.split(':').map(Number);
         const tempoMinimo = Math.max(5, prop.duracaoPadraoMin || 60);
@@ -72,37 +91,67 @@ export class PublicoAgendamentoController {
         const intervalo = Math.max(0, prop.intervaloEntreSessoesMin || 0);
         const passoMin = Math.max(5, Math.min(tempoMinimo, duracao) + intervalo);
 
-        const diaInicio = new Date(`${dataStr}T00:00:00-03:00`);
-        const diaFim = new Date(`${dataStr}T23:59:59-03:00`);
-        const [agendamentosDia, bloqueiosDia] = await Promise.all([
-          dominioRepo.listarAgendamentos(prop.id, diaInicio, diaFim, idProfissionalSelecionado),
-          dominioRepo.listarBloqueios(prop.id, diaInicio, diaFim, idProfissionalSelecionado)
-        ]);
-        const ativosDia = agendamentosDia.filter(
-          (a) => a.status === 'confirmado' || a.status === 'concluido'
-        );
-
         let minutosAtuais = iniH * 60 + iniM;
-        const limiteMinutos = fimH * 60 + fimM;
+        let limiteMinutos = fimH * 60 + fimM;
 
-        while (minutosAtuais + duracao <= limiteMinutos) {
-          const h = String(Math.floor(minutosAtuais / 60)).padStart(2, '0');
-          const m = String(minutosAtuais % 60).padStart(2, '0');
-          const slotInicio = new Date(`${dataStr}T${h}:${m}:00-03:00`);
-          const slotFim = new Date(slotInicio.getTime() + duracao * 60 * 1000);
+        if (servicoSelecionado?.janelaRestritaAtiva) {
+          const janelaIni = horaParaMinutos(servicoSelecionado.janelaHoraInicio);
+          const janelaFim = horaParaMinutos(servicoSelecionado.janelaHoraFim);
+          if (janelaIni !== null) minutosAtuais = Math.max(minutosAtuais, janelaIni);
+          if (janelaFim !== null) limiteMinutos = Math.min(limiteMinutos, janelaFim);
+        }
 
-          const ocupado = ativosDia.some(
-            (a) => a.dataHoraInicio < slotFim && a.dataHoraFim > slotInicio
+        if (minutosAtuais + duracao <= limiteMinutos) {
+          const diaInicio = new Date(`${dataStr}T00:00:00-03:00`);
+          const diaFim = new Date(`${dataStr}T23:59:59-03:00`);
+          const [agendamentosDia, bloqueiosDia] = await Promise.all([
+            dominioRepo.listarAgendamentos(prop.id, diaInicio, diaFim, idProfissionalSelecionado),
+            dominioRepo.listarBloqueios(prop.id, diaInicio, diaFim, idProfissionalSelecionado)
+          ]);
+          const ativosDia = agendamentosDia.filter(
+            (a) => a.status === 'confirmado' || a.status === 'concluido'
           );
-          const bloqueado = bloqueiosDia.some(
-            (b) => b.diaInteiro || (b.dataHoraInicio < slotFim && b.dataHoraFim > slotInicio)
-          );
-          if (!ocupado && !bloqueado && slotInicio.getTime() > Date.now() + 15 * 60 * 1000) {
-            horariosDisponiveis.push(`${h}:${m}`);
+
+          while (minutosAtuais + duracao <= limiteMinutos) {
+            const janelaOk = servicoSelecionado
+              ? verificarSlotNaJanelaServico(servicoSelecionado, diaKey, minutosAtuais, duracao).permitido
+              : true;
+
+            if (janelaOk) {
+              const h = String(Math.floor(minutosAtuais / 60)).padStart(2, '0');
+              const m = String(minutosAtuais % 60).padStart(2, '0');
+              const slotInicio = new Date(`${dataStr}T${h}:${m}:00-03:00`);
+              const slotFim = new Date(slotInicio.getTime() + duracao * 60 * 1000);
+
+              const ocupado = ativosDia.some(
+                (a) => a.dataHoraInicio < slotFim && a.dataHoraFim > slotInicio
+              );
+              const bloqueado = bloqueiosDia.some(
+                (b) => b.diaInteiro || (b.dataHoraInicio < slotFim && b.dataHoraFim > slotInicio)
+              );
+              if (!ocupado && !bloqueado && slotInicio.getTime() > Date.now() + 15 * 60 * 1000) {
+                horariosDisponiveis.push(`${h}:${m}`);
+              }
+            }
+            minutosAtuais += passoMin;
           }
-          minutosAtuais += passoMin;
         }
       }
+
+      const servicosPublicosPayload = servicosAutorizados.map((s) => ({
+        id: s.id,
+        nome: s.nome,
+        descricao: s.descricao,
+        duracaoMin: s.duracaoMin,
+        valorIndividual: exibirValoresPublico ? s.valorIndividual : null,
+        corHex: s.corHex,
+        formatoPadrao: s.formatoPadrao,
+        exibirNoPublico: s.exibirNoPublico !== false,
+        janelaRestritaAtiva: Boolean(s.janelaRestritaAtiva),
+        janelaDiasSemana: normalizarDiasSemanaServico(s.janelaDiasSemana),
+        janelaHoraInicio: s.janelaHoraInicio || null,
+        janelaHoraFim: s.janelaHoraFim || null
+      }));
 
       res.json({
         sucesso: true,
@@ -114,6 +163,8 @@ export class PublicoAgendamentoController {
           endereco: prop.endereco,
           antecedenciaCancelamentoHoras: prop.antecedenciaCancelamentoHoras,
           duracaoPadraoMin: prop.duracaoPadraoMin,
+          exibirServicosNoPublico: exibirServicosPublico,
+          exibirValoresServicosNoPublico: exibirValoresPublico,
           sobre: {
             titulo: prop.sobreTitulo,
             bio: prop.sobreBio,
@@ -128,7 +179,7 @@ export class PublicoAgendamentoController {
             site: prop.sobreSite
           }
         },
-        servicos,
+        servicos: servicosPublicosPayload,
         profissionais: profissionais.map((p) => ({
           id: p.id,
           nome: p.nome,
@@ -182,7 +233,25 @@ export class PublicoAgendamentoController {
         return;
       }
 
-      const servico = idServico ? await dominioRepo.buscarServicoPorId(String(idServico), prop.id) : null;
+      let servico = null;
+      if (idServico) {
+        if (!prop.exibirServicosNoPublico) {
+          res.status(403).json({
+            sucesso: false,
+            mensagem: 'A seleção pública de serviços não está autorizada nesta agenda.'
+          });
+          return;
+        }
+        servico = await dominioRepo.buscarServicoPorId(String(idServico), prop.id);
+        if (!servico || !servico.ativo || servico.exibirNoPublico === false) {
+          res.status(400).json({
+            sucesso: false,
+            mensagem: 'O serviço selecionado não está disponível para agendamento público.'
+          });
+          return;
+        }
+      }
+
       const profissional = idProfissional
         ? await dominioRepo.buscarProfissionalPorId(String(idProfissional), prop.id)
         : await dominioRepo.buscarOuGarantirProfissionalPadrao(
@@ -195,6 +264,22 @@ export class PublicoAgendamentoController {
       const duracao = servico?.duracaoMin || prop.duracaoPadraoMin || 60;
       const inicioDate = new Date(`${data}T${horario}:00-03:00`);
       const fimDate = new Date(inicioDate.getTime() + duracao * 60 * 1000);
+
+      if (servico?.janelaRestritaAtiva) {
+        const dataRef = new Date(`${data}T00:00:00-03:00`);
+        const diaKey = DIAS_SEMANA[dataRef.getDay()];
+        const slotInicioMin = horaParaMinutos(String(horario).slice(0, 5));
+        if (slotInicioMin !== null) {
+          const validacaoJanela = verificarSlotNaJanelaServico(servico, diaKey, slotInicioMin, duracao);
+          if (!validacaoJanela.permitido) {
+            res.status(400).json({
+              sucesso: false,
+              mensagem: validacaoJanela.motivo || 'Horário fora da janela permitida para este serviço.'
+            });
+            return;
+          }
+        }
+      }
 
       const bloqueio = await dominioRepo.existeBloqueioHorario(
         prop.id,
@@ -245,7 +330,7 @@ export class PublicoAgendamentoController {
       let tipoAtendimento: 'individual' | 'pacote' = 'individual';
       let idPacoteCliente: string | null = null;
       let creditoConsumido = false;
-      let valorCobrado = Number(servico?.valorIndividual || 0);
+      let valorCobrado = Number(servico ? servico.valorIndividual : prop.valorAtendimentoPadrao || 0);
 
       if (pacoteAtivo) {
         await dominioRepo.consumirCreditoPacote(pacoteAtivo.id, prop.id);
@@ -526,11 +611,19 @@ export class PublicoAgendamentoController {
         responsavel ? String(responsavel) : null
       );
 
+      let idServicoAutorizado: string | null = null;
+      if (idServico && prop.exibirServicosNoPublico) {
+        const srv = await dominioRepo.buscarServicoPorId(String(idServico), prop.id);
+        if (srv && srv.ativo && srv.exibirNoPublico !== false) {
+          idServicoAutorizado = srv.id;
+        }
+      }
+
       const item = await dominioRepo.criarListaEspera({
         idProprietario: prop.id,
         idProfissional: prof?.id || null,
         idCliente: cliente.id,
-        idServico: idServico ? String(idServico) : null,
+        idServico: idServicoAutorizado,
         nomeCliente: String(nome).trim(),
         responsavel: responsavel ? String(responsavel).trim() : null,
         whatsapp: String(whatsapp).replace(/\D/g, ''),

@@ -32,6 +32,21 @@ export class ServicoModel {
   @Column({ name: 'formato_padrao', type: 'varchar', length: 20, default: 'presencial' })
   formatoPadrao: 'presencial' | 'online' | 'ambos';
 
+  @Column({ name: 'exibir_no_publico', type: 'boolean', default: true })
+  exibirNoPublico: boolean;
+
+  @Column({ name: 'janela_restrita_ativa', type: 'boolean', default: false })
+  janelaRestritaAtiva: boolean;
+
+  @Column({ name: 'janela_dias_semana', type: 'jsonb', default: () => "'[]'::jsonb" })
+  janelaDiasSemana: string[];
+
+  @Column({ name: 'janela_hora_inicio', type: 'varchar', length: 5, nullable: true })
+  janelaHoraInicio: string | null;
+
+  @Column({ name: 'janela_hora_fim', type: 'varchar', length: 5, nullable: true })
+  janelaHoraFim: string | null;
+
   @Column({ type: 'boolean', default: true })
   ativo: boolean;
 
